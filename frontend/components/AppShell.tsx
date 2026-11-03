@@ -1,0 +1,149 @@
+'use client';
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { tokenStore } from '@/lib/api';
+
+interface NavItem {
+  href: string;
+  label: string;
+  feature?: string;
+  icon: string;
+  permission?: string;
+}
+
+const NAV: { group: string; items: NavItem[] }[] = [
+  { group: 'کلی', items: [{ href: '/app/dashboard', label: 'داشبورد', icon: '📊' }] },
+  {
+    group: 'انبار',
+    items: [
+      { href: '/app/greenhouses', label: 'گلخانه‌ها', icon: '🏡', feature: 'greenhouses.enabled' },
+      { href: '/app/products', label: 'محصولات', icon: '🌷', feature: 'products.enabled' },
+      { href: '/app/stock-ins', label: 'ثبت ورود گل', icon: '📥', feature: 'stockin.enabled' },
+      { href: '/app/inventory', label: 'موجودی انبار', icon: '📦', feature: 'inventory.enabled' },
+    ],
+  },
+  {
+    group: 'فروش',
+    items: [
+      { href: '/app/sales', label: 'فاکتورهای فروش', icon: '🧾', feature: 'sales.enabled' },
+      { href: '/app/sales/new', label: 'ثبت فروش جدید', icon: '➕', feature: 'sales.enabled' },
+      { href: '/app/customers', label: 'مشتریان', icon: '👥', feature: 'allcustomers.enabled' },
+      { href: '/app/credit-payments', label: 'دریافت نسیه', icon: '💰', feature: 'credit.enabled' },
+      { href: '/app/checks', label: 'چک‌ها', icon: '📄', feature: 'checks.enabled' },
+      { href: '/app/transport-costs', label: 'کرایه حمل', icon: '🚚', feature: 'transport.enabled' },
+      { href: '/app/card-readers', label: 'کارتخوان‌ها', icon: '💳', feature: 'cardreaders.enabled' },
+    ],
+  },
+  {
+    group: 'گزارش',
+    items: [{ href: '/app/reports', label: 'گزارش‌ها', icon: '📈', feature: 'reports.basic' }],
+  },
+  {
+    group: 'سیستم',
+    items: [
+      { href: '/app/settings/users', label: 'کاربران و دسترسی', icon: '🔐', feature: 'user_management.enabled' },
+      { href: '/app/billing', label: 'اشتراک و پرداخت', icon: '⭐' },
+    ],
+  },
+];
+
+export default function AppShell({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [ready, setReady] = useState(false);
+  const [user, setUser] = useState<any>(null);
+  const [features, setFeatures] = useState<Record<string, string>>({});
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!tokenStore.access) {
+      router.replace('/auth/login');
+      return;
+    }
+    setUser(tokenStore.user);
+    setFeatures(tokenStore.features);
+    setReady(true);
+  }, [router]);
+
+  if (!ready) return null;
+
+  const visible = (item: NavItem) => !item.feature || features[item.feature] === 'true';
+
+  const logout = () => {
+    const rt = tokenStore.refresh;
+    if (rt) {
+      fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/logout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: rt }),
+      }).catch(() => {});
+    }
+    tokenStore.clear();
+    router.replace('/auth/login');
+  };
+
+  const sidebar = (
+    <div className="flex h-full flex-col">
+      <div className="border-b border-gray-100 px-5 py-4">
+        <div className="font-bold text-brand-700">🌿 گل‌یار</div>
+        {user && <div className="mt-1 truncate text-xs text-gray-400">{user.tenant?.storeName ?? user.displayName}</div>}
+      </div>
+      <nav className="flex-1 overflow-y-auto px-3 py-4">
+        {NAV.map((g) => {
+          const items = g.items.filter(visible);
+          if (items.length === 0) return null;
+          return (
+            <div key={g.group} className="mb-4">
+              <div className="mb-1 px-2 text-[11px] font-semibold text-gray-400">{g.group}</div>
+              {items.map((item) => {
+                const active = pathname === item.href || pathname.startsWith(item.href + '/');
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMenuOpen(false)}
+                    className={`mb-0.5 flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors ${
+                      active ? 'bg-brand-50 font-medium text-brand-700' : 'text-gray-600 hover:bg-gray-50'
+                    }`}
+                  >
+                    <span>{item.icon}</span>
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </div>
+          );
+        })}
+      </nav>
+      <div className="border-t border-gray-100 p-3">
+        <button onClick={logout} className="btn-ghost w-full text-sm text-red-600 hover:bg-red-50">
+          خروج از حساب
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-screen">
+      {/* سایدبار دسکتاپ */}
+      <aside className="hidden w-64 shrink-0 border-l border-gray-200 bg-white lg:block">{sidebar}</aside>
+
+      {/* منوی موبایل */}
+      {menuOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <div className="absolute inset-0 bg-black/30" onClick={() => setMenuOpen(false)} />
+          <aside className="absolute right-0 top-0 h-full w-64 bg-white shadow-xl">{sidebar}</aside>
+        </div>
+      )}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-gray-200 bg-white px-4 py-3 lg:hidden">
+          <button onClick={() => setMenuOpen(true)} className="btn-ghost px-2 py-1 text-lg">☰</button>
+          <div className="font-bold text-brand-700">🌿 گل‌یار</div>
+        </header>
+        <main className="flex-1 p-4 lg:p-8">{children}</main>
+      </div>
+    </div>
+  );
+}

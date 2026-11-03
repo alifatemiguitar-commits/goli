@@ -1,0 +1,1070 @@
+// ============================================================
+// SaaS حسابداری فروش گل و گیاه — Prisma Schema نهایی نسخه 1
+// Stage 6.1
+// نکته: Partial Unique Indexها و Check Constraintهای پیشرفته
+// در migrations/0005_advanced_constraints.sql اعمال می‌شوند.
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------- ENUMS ----------------
+
+enum PlatformAdminStatus {
+  active
+  disabled
+}
+
+enum TenantStatus {
+  trialing
+  active
+  past_due
+  suspended
+  closed
+}
+
+enum UserStatus {
+  active
+  disabled
+  locked
+  invited
+}
+
+enum IdentityType {
+  email
+  mobile
+}
+
+enum PermissionEffect {
+  allow
+  deny
+}
+
+enum BillingPeriod {
+  monthly
+  yearly
+  lifetime
+}
+
+enum SubscriptionStatus {
+  trialing
+  active
+  past_due
+  expired
+  canceled
+}
+
+enum BillingInvoiceStatus {
+  pending
+  paid
+  failed
+  voided
+}
+
+enum PaymentProvider {
+  zarinpal
+}
+
+enum PaymentStatus {
+  initiated
+  pending_gateway
+  callback_received
+  verifying
+  paid
+  failed
+  canceled
+  expired
+}
+
+enum GreenhouseStatus {
+  active
+  inactive
+}
+
+enum CustomerType {
+  cash
+  credit
+  mixed
+}
+
+enum CheckStatus {
+  received
+  deposited
+  cleared
+  bounced
+  returned
+}
+
+enum ExportStatus {
+  pending
+  processing
+  completed
+  failed
+}
+
+enum SmsStatus {
+  queued
+  sent
+  delivered
+  failed
+}
+
+// ---------------- PLATFORM ADMINS (سوپرادمین پلتفرم) ----------------
+
+model PlatformAdmin {
+  id            String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email         String              @unique @db.VarChar(200)
+  mobile        String?             @unique @db.VarChar(30)
+  display_name  String              @db.VarChar(150)
+  password_hash String              @db.VarChar(255)
+  status        PlatformAdminStatus @default(active)
+  last_login_at DateTime?           @db.Timestamptz(6)
+  created_at    DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime            @updatedAt @db.Timestamptz(6)
+
+  granted_trials        TrialGrant[]        @relation("TrialGrantedByAdmin")
+  feature_overrides     TenantFeatureOverride[] @relation("FeatureOverrideCreatedByAdmin")
+  impersonations        ImpersonationLog[]  @relation("ImpersonationByAdmin")
+
+  @@map("platform_admins")
+}
+
+// ---------------- CORE SAAS ----------------
+
+model Tenant {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug           String       @unique @db.VarChar(80)
+  store_name     String       @db.VarChar(200)
+  owner_name     String?      @db.VarChar(150)
+  status         TenantStatus @default(trialing)
+  trial_ends_at  DateTime?    @db.Timestamptz(6)
+  activated_at   DateTime?    @db.Timestamptz(6)
+  suspended_at   DateTime?    @db.Timestamptz(6)
+  closed_at      DateTime?    @db.Timestamptz(6)
+  created_at     DateTime     @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime     @updatedAt @db.Timestamptz(6)
+  deleted_at     DateTime?    @db.Timestamptz(6)
+
+  profile                    TenantProfile?
+  settings                   TenantSetting?
+  feature_overrides          TenantFeatureOverride[]
+  users                      User[]
+  roles                      Role[]
+  auth_sessions              AuthSession[]
+  login_attempts             LoginAttempt[]
+  subscriptions              Subscription[]
+  billing_invoices           BillingInvoice[]
+  payments                   Payment[]
+  trial_grants               TrialGrant[]
+  coupon_redemptions         CouponRedemption[]
+  greenhouses                Greenhouse[]
+  products                   Product[]
+  stock_ins                  StockIn[]
+  wastages                   Wastage[]
+  inventory_balances         InventoryBalance[]
+  customers                  Customer[]
+  customer_balances          CustomerBalance[]
+  sale_invoices              SaleInvoice[]
+  credit_payments            CreditPayment[]
+  customer_checks            CustomerCheck[]
+  card_readers               CardReader[]
+  bank_cards                 BankCard[]
+  transport_costs            TransportCost[]
+  daily_accounting_closures  DailyAccountingClosure[]
+  report_exports             ReportExport[]
+  backups                    Backup[]
+  impersonation_logs         ImpersonationLog[]
+
+  @@index([status])
+  @@index([trial_ends_at])
+  @@map("tenants")
+}
+
+model TenantProfile {
+  tenant_id   String   @id @db.Uuid
+  brand_name  String?  @db.VarChar(200)
+  phone       String?  @db.VarChar(30)
+  email       String?  @db.VarChar(200)
+  national_id String?  @db.VarChar(30)
+  address     String?
+  timezone    String   @default("Asia/Tehran") @db.VarChar(60)
+  locale      String   @default("fa-IR") @db.VarChar(20)
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @updatedAt @db.Timestamptz(6)
+
+  tenant      Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@index([phone])
+  @@index([email])
+  @@map("tenant_profiles")
+}
+
+model TenantSetting {
+  tenant_id      String   @id @db.Uuid
+  currency       String   @default("IRR") @db.VarChar(10)
+  theme          String   @default("light") @db.VarChar(20)
+  profit_percent Decimal  @default(2.00) @db.Decimal(5, 2)
+  options_json   Json     @default("{}")
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime @updatedAt @db.Timestamptz(6)
+
+  tenant         Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@map("tenant_settings")
+}
+
+model TenantFeatureOverride {
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id     String         @db.Uuid
+  feature_key   String         @db.VarChar(100)
+  is_enabled    Boolean
+  feature_value String?        @db.VarChar(100)
+  reason        String?
+  expires_at    DateTime?      @db.Timestamptz(6)
+  created_by    String?        @db.Uuid
+  created_at    DateTime       @default(now()) @db.Timestamptz(6)
+
+  tenant        Tenant         @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  created_admin PlatformAdmin? @relation("FeatureOverrideCreatedByAdmin", fields: [created_by], references: [id], onDelete: SetNull)
+
+  @@unique([tenant_id, feature_key])
+  @@index([tenant_id])
+  @@map("tenant_feature_overrides")
+}
+
+// ---------------- AUTH & ACCESS ----------------
+
+model User {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id      String       @db.Uuid
+  display_name   String       @db.VarChar(150)
+  email          String?      @db.VarChar(200)
+  mobile         String?      @db.VarChar(30)
+  password_hash  String       @db.VarChar(255)
+  status         UserStatus   @default(active)
+  is_owner       Boolean      @default(false)
+  greenhouse_id  String?      @db.Uuid
+  last_login_at  DateTime?    @db.Timestamptz(6)
+  created_at     DateTime     @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime     @updatedAt @db.Timestamptz(6)
+  deleted_at     DateTime?    @db.Timestamptz(6)
+
+  tenant                     Tenant                  @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  greenhouse                 Greenhouse?             @relation(fields: [greenhouse_id], references: [id], onDelete: SetNull)
+  identities                 UserIdentity[]
+  user_roles                 UserRole[]
+  user_permissions           UserPermission[]
+  auth_sessions              AuthSession[]
+  password_reset_tokens      PasswordResetSmsToken[]
+  email_verifications        EmailVerification[]
+  created_stock_ins          StockIn[]               @relation("StockInCreatedBy")
+  created_wastages           Wastage[]               @relation("WastageCreatedBy")
+  created_sale_invoices      SaleInvoice[]           @relation("SaleInvoiceCreatedBy")
+  updated_sale_invoices      SaleInvoice[]           @relation("SaleInvoiceUpdatedBy")
+  created_credit_payments    CreditPayment[]         @relation("CreditPaymentCreatedBy")
+  created_checks             CustomerCheck[]         @relation("CheckCreatedBy")
+  created_transport_costs    TransportCost[]         @relation("TransportCostCreatedBy")
+  closures                   DailyAccountingClosure[] @relation("ClosureBy")
+  report_exports             ReportExport[]          @relation("ExportCreatedBy")
+
+  @@index([tenant_id])
+  @@index([status])
+  @@index([greenhouse_id])
+  @@map("users")
+}
+
+model UserIdentity {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id        String       @db.Uuid
+  identity_type  IdentityType
+  identity_value String       @db.VarChar(200)
+  is_verified    Boolean      @default(false)
+  verified_at    DateTime?    @db.Timestamptz(6)
+  created_at     DateTime     @default(now()) @db.Timestamptz(6)
+
+  user           User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([identity_type, identity_value])
+  @@index([user_id])
+  @@map("user_identities")
+}
+
+model Role {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id   String   @db.Uuid
+  name        String   @db.VarChar(100)
+  slug        String   @db.VarChar(100)
+  is_system   Boolean  @default(false)
+  description String?
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+  updated_at  DateTime @updatedAt @db.Timestamptz(6)
+
+  tenant           Tenant           @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  role_permissions RolePermission[]
+  user_roles       UserRole[]
+
+  @@unique([tenant_id, slug])
+  @@index([tenant_id])
+  @@map("roles")
+}
+
+model Permission {
+  id          String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key         String  @unique @db.VarChar(120)
+  module      String  @db.VarChar(60)
+  action      String  @db.VarChar(60)
+  description String?
+
+  role_permissions RolePermission[]
+  user_permissions UserPermission[]
+
+  @@index([module])
+  @@map("permissions")
+}
+
+model RolePermission {
+  role_id       String     @db.Uuid
+  permission_id String     @db.Uuid
+
+  role          Role       @relation(fields: [role_id], references: [id], onDelete: Cascade)
+  permission    Permission @relation(fields: [permission_id], references: [id], onDelete: Cascade)
+
+  @@id([role_id, permission_id])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  user_id String @db.Uuid
+  role_id String @db.Uuid
+
+  user    User   @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  role    Role   @relation(fields: [role_id], references: [id], onDelete: Cascade)
+
+  @@id([user_id, role_id])
+  @@map("user_roles")
+}
+
+model UserPermission {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id       String           @db.Uuid
+  permission_id String           @db.Uuid
+  effect        PermissionEffect
+  created_at    DateTime         @default(now()) @db.Timestamptz(6)
+
+  user          User             @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  permission    Permission       @relation(fields: [permission_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, permission_id])
+  @@map("user_permissions")
+}
+
+model AuthSession {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id            String    @db.Uuid
+  tenant_id          String    @db.Uuid
+  refresh_token_hash String    @db.VarChar(255)
+  ip_address         String?   @db.Inet
+  user_agent         String?
+  device_name        String?   @db.VarChar(120)
+  expires_at         DateTime  @db.Timestamptz(6)
+  revoked_at         DateTime? @db.Timestamptz(6)
+  created_at         DateTime  @default(now()) @db.Timestamptz(6)
+  last_seen_at       DateTime  @default(now()) @db.Timestamptz(6)
+
+  user               User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  tenant             Tenant    @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([tenant_id])
+  @@index([expires_at])
+  @@index([revoked_at])
+  @@map("auth_sessions")
+}
+
+model LoginAttempt {
+  id           BigInt   @id @default(autoincrement())
+  tenant_id    String?  @db.Uuid
+  login_key    String   @db.VarChar(200)
+  ip_address   String?  @db.Inet
+  success      Boolean
+  attempted_at DateTime @default(now()) @db.Timestamptz(6)
+
+  tenant       Tenant?  @relation(fields: [tenant_id], references: [id], onDelete: SetNull)
+
+  @@index([login_key])
+  @@index([ip_address])
+  @@index([attempted_at])
+  @@map("login_attempts")
+}
+
+model PasswordResetSmsToken {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String    @db.Uuid
+  mobile     String    @db.VarChar(30)
+  code_hash  String    @db.VarChar(255)
+  expires_at DateTime  @db.Timestamptz(6)
+  used_at    DateTime? @db.Timestamptz(6)
+  request_ip String?   @db.Inet
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+
+  user       User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([mobile])
+  @@index([expires_at])
+  @@map("password_reset_sms_tokens")
+}
+
+model EmailVerification {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String    @db.Uuid
+  email      String    @db.VarChar(200)
+  token_hash String    @db.VarChar(255)
+  expires_at DateTime  @db.Timestamptz(6)
+  used_at    DateTime? @db.Timestamptz(6)
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+
+  user       User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@index([email])
+  @@index([expires_at])
+  @@map("email_verifications")
+}
+
+model ImpersonationLog {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  admin_user_id  String?        @db.Uuid
+  tenant_id      String         @db.Uuid
+  target_user_id String?        @db.Uuid
+  started_at     DateTime       @default(now()) @db.Timestamptz(6)
+  ended_at       DateTime?      @db.Timestamptz(6)
+  ip_address     String?        @db.Inet
+  user_agent     String?
+
+  admin          PlatformAdmin? @relation("ImpersonationByAdmin", fields: [admin_user_id], references: [id], onDelete: SetNull)
+  tenant         Tenant         @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@index([tenant_id])
+  @@index([admin_user_id])
+  @@map("impersonation_logs")
+}
+
+// ---------------- BILLING ----------------
+
+model Plan {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code           String        @unique @db.VarChar(50)
+  name           String        @db.VarChar(100)
+  billing_period BillingPeriod
+  price_amount   Decimal       @db.Decimal(14, 0)
+  currency       String        @default("IRR") @db.VarChar(10)
+  is_active      Boolean       @default(true)
+  sort_order     Int           @default(0)
+  created_at     DateTime      @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime      @updatedAt @db.Timestamptz(6)
+
+  plan_features PlanFeature[]
+  subscriptions Subscription[]
+
+  @@index([is_active])
+  @@map("plans")
+}
+
+model PlanFeature {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  plan_id       String   @db.Uuid
+  feature_key   String   @db.VarChar(100)
+  feature_value String   @db.VarChar(100)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  plan          Plan     @relation(fields: [plan_id], references: [id], onDelete: Cascade)
+
+  @@unique([plan_id, feature_key])
+  @@map("plan_features")
+}
+
+model Subscription {
+  id                   String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id            String             @db.Uuid
+  plan_id              String             @db.Uuid
+  status               SubscriptionStatus @default(trialing)
+  starts_at            DateTime           @db.Timestamptz(6)
+  ends_at              DateTime?          @db.Timestamptz(6)
+  trial_ends_at        DateTime?          @db.Timestamptz(6)
+  cancel_at_period_end Boolean            @default(false)
+  canceled_at          DateTime?          @db.Timestamptz(6)
+  created_at           DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime           @updatedAt @db.Timestamptz(6)
+
+  tenant            Tenant             @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  plan              Plan               @relation(fields: [plan_id], references: [id], onDelete: Restrict)
+  items             SubscriptionItem[]
+  billing_invoices  BillingInvoice[]
+  coupon_redemptions CouponRedemption[]
+
+  @@index([tenant_id])
+  @@index([plan_id])
+  @@index([status])
+  @@index([ends_at])
+  @@map("subscriptions")
+}
+
+model SubscriptionItem {
+  id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  subscription_id String       @db.Uuid
+  feature_key     String       @db.VarChar(100)
+  resolved_value  String       @db.VarChar(100)
+  created_at      DateTime     @default(now()) @db.Timestamptz(6)
+
+  subscription    Subscription @relation(fields: [subscription_id], references: [id], onDelete: Cascade)
+
+  @@index([subscription_id])
+  @@map("subscription_items")
+}
+
+model BillingInvoice {
+  id              String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id       String               @db.Uuid
+  subscription_id String               @db.Uuid
+  invoice_no      String               @unique @db.VarChar(50)
+  amount          Decimal              @db.Decimal(14, 0)
+  currency        String               @default("IRR") @db.VarChar(10)
+  status          BillingInvoiceStatus @default(pending)
+  due_at          DateTime?            @db.Timestamptz(6)
+  paid_at         DateTime?            @db.Timestamptz(6)
+  created_at      DateTime             @default(now()) @db.Timestamptz(6)
+
+  tenant          Tenant               @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  subscription    Subscription         @relation(fields: [subscription_id], references: [id], onDelete: Cascade)
+  payments        Payment[]
+
+  @@index([tenant_id])
+  @@index([subscription_id])
+  @@index([status])
+  @@map("billing_invoices")
+}
+
+model Payment {
+  id                   String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id            String          @db.Uuid
+  billing_invoice_id   String          @db.Uuid
+  provider             PaymentProvider
+  amount               Decimal         @db.Decimal(14, 0)
+  status               PaymentStatus   @default(initiated)
+  authority            String?         @db.VarChar(120)
+  ref_id               String?         @db.VarChar(120)
+  gateway_payload_json Json?
+  paid_at              DateTime?       @db.Timestamptz(6)
+  created_at           DateTime        @default(now()) @db.Timestamptz(6)
+
+  tenant               Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  billing_invoice      BillingInvoice  @relation(fields: [billing_invoice_id], references: [id], onDelete: Cascade)
+
+  @@index([tenant_id])
+  @@index([billing_invoice_id])
+  @@index([status])
+  @@index([ref_id])
+  @@map("payments")
+}
+
+model PaymentGatewayEvent {
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider        PaymentProvider
+  event_type      String          @db.VarChar(50)
+  authority       String?         @db.VarChar(120)
+  payload_json    Json
+  signature_valid Boolean?
+  processed_at    DateTime?       @db.Timestamptz(6)
+  created_at      DateTime        @default(now()) @db.Timestamptz(6)
+
+  @@index([authority])
+  @@index([processed_at])
+  @@map("payment_gateway_events")
+}
+
+model TrialGrant {
+  id         String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id  String         @db.Uuid
+  starts_at  DateTime       @db.Timestamptz(6)
+  ends_at    DateTime       @db.Timestamptz(6)
+  granted_by String?        @db.Uuid
+  reason     String?
+  created_at DateTime       @default(now()) @db.Timestamptz(6)
+
+  tenant     Tenant         @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  admin      PlatformAdmin? @relation("TrialGrantedByAdmin", fields: [granted_by], references: [id], onDelete: SetNull)
+
+  @@index([tenant_id])
+  @@map("trial_grants")
+}
+
+model Coupon {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code            String    @unique @db.VarChar(50)
+  discount_type   String    @db.VarChar(20)
+  discount_value  Decimal   @db.Decimal(14, 0)
+  max_redemptions Int?
+  expires_at      DateTime? @db.Timestamptz(6)
+  is_active       Boolean   @default(true)
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+
+  redemptions     CouponRedemption[]
+
+  @@index([is_active])
+  @@map("coupons")
+}
+
+model CouponRedemption {
+  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  coupon_id       String        @db.Uuid
+  tenant_id       String        @db.Uuid
+  subscription_id String?       @db.Uuid
+  redeemed_at     DateTime      @default(now()) @db.Timestamptz(6)
+
+  coupon          Coupon        @relation(fields: [coupon_id], references: [id], onDelete: Cascade)
+  tenant          Tenant        @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  subscription    Subscription? @relation(fields: [subscription_id], references: [id], onDelete: SetNull)
+
+  @@index([coupon_id])
+  @@index([tenant_id])
+  @@index([subscription_id])
+  @@map("coupon_redemptions")
+}
+
+// ---------------- BUSINESS ----------------
+
+model Greenhouse {
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id        String           @db.Uuid
+  name             String           @db.VarChar(150)
+  contact_name     String?          @db.VarChar(150)
+  phone            String?          @db.VarChar(30)
+  telegram_chat_id String?          @db.VarChar(100)
+  bale_chat_id     String?          @db.VarChar(100)
+  status           GreenhouseStatus @default(active)
+  created_at       DateTime         @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime         @updatedAt @db.Timestamptz(6)
+  deleted_at       DateTime?        @db.Timestamptz(6)
+
+  tenant             Tenant             @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  users              User[]
+  stock_ins          StockIn[]
+  wastages           Wastage[]
+  inventory_balances InventoryBalance[]
+  sale_items         SaleItem[]
+
+  @@index([tenant_id])
+  @@map("greenhouses")
+}
+
+model Product {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id  String    @db.Uuid
+  name       String    @db.VarChar(150)
+  sku        String?   @db.VarChar(60)
+  unit       String    @db.VarChar(20)
+  category   String?   @db.VarChar(100)
+  is_active  Boolean   @default(true)
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at DateTime  @updatedAt @db.Timestamptz(6)
+  deleted_at DateTime? @db.Timestamptz(6)
+
+  tenant             Tenant             @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  stock_in_items     StockInItem[]
+  wastages           Wastage[]
+  inventory_balances InventoryBalance[]
+  sale_items         SaleItem[]
+
+  @@index([tenant_id])
+  @@index([name])
+  @@map("products")
+}
+
+model StockIn {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id     String    @db.Uuid
+  greenhouse_id String    @db.Uuid
+  entry_date    DateTime  @db.Date
+  entry_time    DateTime? @db.Time(6)
+  description   String?
+  created_by    String    @db.Uuid
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime  @updatedAt @db.Timestamptz(6)
+
+  tenant        Tenant      @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  greenhouse    Greenhouse  @relation(fields: [greenhouse_id], references: [id], onDelete: Restrict)
+  creator       User        @relation("StockInCreatedBy", fields: [created_by], references: [id], onDelete: Restrict)
+  items         StockInItem[]
+
+  @@index([tenant_id, entry_date])
+  @@index([greenhouse_id])
+  @@map("stock_ins")
+}
+
+model StockInItem {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  stock_in_id String   @db.Uuid
+  product_id  String   @db.Uuid
+  qty         Decimal  @db.Decimal(14, 3)
+  unit_cost   Decimal  @db.Decimal(14, 0)
+  notes       String?
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  stock_in    StockIn  @relation(fields: [stock_in_id], references: [id], onDelete: Cascade)
+  product     Product  @relation(fields: [product_id], references: [id], onDelete: Restrict)
+
+  @@index([stock_in_id])
+  @@index([product_id])
+  @@map("stock_in_items")
+}
+
+model Wastage {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id     String      @db.Uuid
+  product_id    String      @db.Uuid
+  greenhouse_id String?     @db.Uuid
+  qty           Decimal     @db.Decimal(14, 3)
+  wastage_date  DateTime    @db.Date
+  reason        String?
+  created_by    String      @db.Uuid
+  created_at    DateTime    @default(now()) @db.Timestamptz(6)
+
+  tenant        Tenant      @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  product       Product     @relation(fields: [product_id], references: [id], onDelete: Restrict)
+  greenhouse    Greenhouse? @relation(fields: [greenhouse_id], references: [id], onDelete: SetNull)
+  creator       User        @relation("WastageCreatedBy", fields: [created_by], references: [id], onDelete: Restrict)
+
+  @@index([tenant_id, wastage_date])
+  @@index([product_id])
+  @@map("wastages")
+}
+
+model InventoryBalance {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id     String      @db.Uuid
+  product_id    String      @db.Uuid
+  greenhouse_id String?     @db.Uuid
+  qty_on_hand   Decimal     @default(0) @db.Decimal(14, 3)
+  avg_cost      Decimal     @default(0) @db.Decimal(14, 0)
+  updated_at    DateTime    @updatedAt @db.Timestamptz(6)
+
+  tenant        Tenant      @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  product       Product     @relation(fields: [product_id], references: [id], onDelete: Restrict)
+  greenhouse    Greenhouse? @relation(fields: [greenhouse_id], references: [id], onDelete: SetNull)
+
+  @@unique([tenant_id, product_id, greenhouse_id])
+  @@map("inventory_balances")
+}
+
+model Customer {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id     String       @db.Uuid
+  name          String       @db.VarChar(150)
+  phone         String?      @db.VarChar(30)
+  customer_type CustomerType @default(cash)
+  credit_limit  Decimal      @default(0) @db.Decimal(14, 0)
+  notes         String?
+  created_at    DateTime     @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime     @updatedAt @db.Timestamptz(6)
+  deleted_at    DateTime?    @db.Timestamptz(6)
+
+  tenant          Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  balance         CustomerBalance?
+  sale_invoices   SaleInvoice[]
+  credit_payments CreditPayment[]
+  customer_checks CustomerCheck[]
+
+  @@index([tenant_id])
+  @@index([phone])
+  @@index([name])
+  @@map("customers")
+}
+
+model CustomerBalance {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id   String   @db.Uuid
+  customer_id String   @unique @db.Uuid
+  debt_amount Decimal  @default(0) @db.Decimal(14, 0)
+  updated_at  DateTime @updatedAt @db.Timestamptz(6)
+
+  tenant      Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  customer    Customer @relation(fields: [customer_id], references: [id], onDelete: Cascade)
+
+  @@index([tenant_id])
+  @@map("customer_balances")
+}
+
+model SaleInvoice {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id       String    @db.Uuid
+  invoice_no      String    @db.VarChar(50)
+  customer_id     String?   @db.Uuid
+  invoice_date    DateTime  @db.Date
+  invoice_time    DateTime? @db.Time(6)
+  subtotal_amount Decimal   @db.Decimal(14, 0)
+  discount_amount Decimal   @default(0) @db.Decimal(14, 0)
+  total_amount    Decimal   @db.Decimal(14, 0)
+  notes           String?
+  created_by      String    @db.Uuid
+  updated_by      String?   @db.Uuid
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime  @updatedAt @db.Timestamptz(6)
+  deleted_at      DateTime? @db.Timestamptz(6)
+
+  tenant         Tenant             @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  customer       Customer?          @relation(fields: [customer_id], references: [id], onDelete: SetNull)
+  creator        User               @relation("SaleInvoiceCreatedBy", fields: [created_by], references: [id], onDelete: Restrict)
+  updater        User?              @relation("SaleInvoiceUpdatedBy", fields: [updated_by], references: [id], onDelete: SetNull)
+  items          SaleItem[]
+  payment_splits SalePaymentSplit[]
+
+  @@unique([tenant_id, invoice_no])
+  @@index([tenant_id, invoice_date])
+  @@index([customer_id])
+  @@index([created_by])
+  @@map("sale_invoices")
+}
+
+model SaleItem {
+  id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sale_invoice_id String      @db.Uuid
+  product_id      String      @db.Uuid
+  greenhouse_id   String?     @db.Uuid
+  qty             Decimal     @db.Decimal(14, 3)
+  unit_price      Decimal     @db.Decimal(14, 0)
+  line_total      Decimal     @db.Decimal(14, 0)
+  created_at      DateTime    @default(now()) @db.Timestamptz(6)
+
+  sale_invoice    SaleInvoice @relation(fields: [sale_invoice_id], references: [id], onDelete: Cascade)
+  product         Product     @relation(fields: [product_id], references: [id], onDelete: Restrict)
+  greenhouse      Greenhouse? @relation(fields: [greenhouse_id], references: [id], onDelete: SetNull)
+
+  @@index([sale_invoice_id])
+  @@index([product_id])
+  @@map("sale_items")
+}
+
+model SalePaymentSplit {
+  id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sale_invoice_id String      @db.Uuid
+  payment_method  String      @db.VarChar(30)
+  amount          Decimal     @db.Decimal(14, 0)
+  card_reader_id  String?     @db.Uuid
+  bank_card_id    String?     @db.Uuid
+  reference_no    String?     @db.VarChar(80)
+  created_at      DateTime    @default(now()) @db.Timestamptz(6)
+
+  sale_invoice    SaleInvoice @relation(fields: [sale_invoice_id], references: [id], onDelete: Cascade)
+  card_reader     CardReader? @relation(fields: [card_reader_id], references: [id], onDelete: SetNull)
+  bank_card       BankCard?   @relation(fields: [bank_card_id], references: [id], onDelete: SetNull)
+
+  @@index([sale_invoice_id])
+  @@map("sale_payment_splits")
+}
+
+model CreditPayment {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id      String   @db.Uuid
+  customer_id    String   @db.Uuid
+  amount         Decimal  @db.Decimal(14, 0)
+  payment_date   DateTime @db.Date
+  payment_method String   @db.VarChar(30)
+  notes          String?
+  created_by     String   @db.Uuid
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+
+  tenant         Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  customer       Customer @relation(fields: [customer_id], references: [id], onDelete: Restrict)
+  creator        User     @relation("CreditPaymentCreatedBy", fields: [created_by], references: [id], onDelete: Restrict)
+
+  @@index([tenant_id, payment_date])
+  @@index([customer_id])
+  @@map("credit_payments")
+}
+
+model CustomerCheck {
+  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id  String      @db.Uuid
+  customer_id String     @db.Uuid
+  amount     Decimal     @db.Decimal(14, 0)
+  due_date   DateTime    @db.Date
+  status     CheckStatus @default(received)
+  bank_name  String?     @db.VarChar(100)
+  serial_no  String?     @db.VarChar(100)
+  notes      String?
+  created_by String      @db.Uuid
+  created_at DateTime    @default(now()) @db.Timestamptz(6)
+  updated_at DateTime    @updatedAt @db.Timestamptz(6)
+
+  tenant     Tenant      @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  customer   Customer    @relation(fields: [customer_id], references: [id], onDelete: Restrict)
+  creator    User        @relation("CheckCreatedBy", fields: [created_by], references: [id], onDelete: Restrict)
+
+  @@index([tenant_id, due_date])
+  @@index([status])
+  @@index([customer_id])
+  @@map("customer_checks")
+}
+
+model CardReader {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id  String   @db.Uuid
+  name       String   @db.VarChar(120)
+  bank_name  String?  @db.VarChar(100)
+  serial_no  String?  @db.VarChar(100)
+  is_active  Boolean  @default(true)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @updatedAt @db.Timestamptz(6)
+
+  tenant         Tenant             @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  payment_splits SalePaymentSplit[]
+
+  @@index([tenant_id])
+  @@map("card_readers")
+}
+
+model BankCard {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id  String   @db.Uuid
+  title      String   @db.VarChar(120)
+  masked_pan String?  @db.VarChar(30)
+  bank_name  String?  @db.VarChar(100)
+  is_active  Boolean  @default(true)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  updated_at DateTime @updatedAt @db.Timestamptz(6)
+
+  tenant         Tenant             @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  payment_splits SalePaymentSplit[]
+
+  @@index([tenant_id])
+  @@map("bank_cards")
+}
+
+model TransportCost {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id   String   @db.Uuid
+  cost_date   DateTime @db.Date
+  amount      Decimal  @db.Decimal(14, 0)
+  description String?
+  created_by  String   @db.Uuid
+  created_at  DateTime @default(now()) @db.Timestamptz(6)
+
+  tenant      Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  creator     User     @relation("TransportCostCreatedBy", fields: [created_by], references: [id], onDelete: Restrict)
+
+  @@index([tenant_id, cost_date])
+  @@map("transport_costs")
+}
+
+model DailyAccountingClosure {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id       String   @db.Uuid
+  closure_date    DateTime @db.Date
+  cash_total      Decimal  @default(0) @db.Decimal(14, 0)
+  card_total      Decimal  @default(0) @db.Decimal(14, 0)
+  credit_total    Decimal  @default(0) @db.Decimal(14, 0)
+  check_total     Decimal  @default(0) @db.Decimal(14, 0)
+  transport_total Decimal  @default(0) @db.Decimal(14, 0)
+  closed_by       String   @db.Uuid
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+
+  tenant          Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  closer          User     @relation("ClosureBy", fields: [closed_by], references: [id], onDelete: Restrict)
+
+  @@unique([tenant_id, closure_date])
+  @@map("daily_accounting_closures")
+}
+
+// ---------------- LOGS / EXPORTS / BACKUPS ----------------
+
+model AuditLog {
+  id            BigInt   @id @default(autoincrement())
+  tenant_id     String?  @db.Uuid
+  actor_user_id String?  @db.Uuid
+  action        String   @db.VarChar(100)
+  entity_type   String   @db.VarChar(60)
+  entity_id     String?  @db.Uuid
+  before_json   Json?
+  after_json    Json?
+  ip_address    String?  @db.Inet
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([tenant_id])
+  @@index([actor_user_id])
+  @@index([entity_type, entity_id])
+  @@index([created_at])
+  @@map("audit_logs")
+}
+
+model SmsMessage {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id         String?   @db.Uuid
+  user_id           String?   @db.Uuid
+  mobile            String    @db.VarChar(30)
+  template_code     String    @db.VarChar(60)
+  payload_json      Json
+  status            SmsStatus @default(queued)
+  provider_response Json?
+  sent_at           DateTime? @db.Timestamptz(6)
+  created_at        DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([tenant_id])
+  @@index([user_id])
+  @@index([mobile])
+  @@index([status])
+  @@map("sms_messages")
+}
+
+model ReportExport {
+  id           String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id    String       @db.Uuid
+  export_type  String       @db.VarChar(50)
+  filters_json Json
+  file_path    String?
+  status       ExportStatus @default(pending)
+  created_by   String       @db.Uuid
+  created_at   DateTime     @default(now()) @db.Timestamptz(6)
+  completed_at DateTime?    @db.Timestamptz(6)
+
+  tenant       Tenant       @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  creator      User         @relation("ExportCreatedBy", fields: [created_by], references: [id], onDelete: Restrict)
+
+  @@index([tenant_id])
+  @@index([status])
+  @@map("report_exports")
+}
+
+model SystemEvent {
+  id           BigInt   @id @default(autoincrement())
+  tenant_id    String?  @db.Uuid
+  event_type   String   @db.VarChar(80)
+  payload_json Json
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([tenant_id])
+  @@index([event_type])
+  @@index([created_at])
+  @@map("system_events")
+}
+
+model Backup {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenant_id    String   @db.Uuid
+  scope        String   @db.VarChar(30)
+  storage_path String
+  status       String   @db.VarChar(20)
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  tenant       Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@index([tenant_id])
+  @@index([status])
+  @@map("backups")
+}

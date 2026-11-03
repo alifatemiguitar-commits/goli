@@ -1,0 +1,15 @@
+{
+  "name": "گل‌یار | مدیریت فروش گل و گیاه",
+  "short_name": "گل‌یار",
+  "description": "مدیریت آنلاین گلخانه، انبار، فروش و حسابداری",
+  "lang": "fa-IR",
+  "dir": "rtl",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#16a34a",
+  "orientation": "portrait-primary",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
