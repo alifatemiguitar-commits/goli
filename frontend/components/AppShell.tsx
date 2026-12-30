@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { tokenStore } from '@/lib/api';
+import { api, tokenStore } from '@/lib/api';
 
 interface NavItem {
   href: string;
@@ -15,16 +15,21 @@ interface NavItem {
 const NAV: { group: string; items: NavItem[] }[] = [
   { group: 'کلی', items: [{ href: '/app/dashboard', label: 'داشبورد', icon: '📊' }] },
   {
-    group: 'انبار',
+    group: 'گلخانه',
     items: [
-      { href: '/app/greenhouses', label: 'گلخانه‌ها', icon: '🏡', feature: 'greenhouses.enabled' },
+      { href: '/app/greenhouses', label: 'مدیریت گلخانه', icon: '🏡', feature: 'greenhouses.enabled' },
+    ],
+  },
+  {
+    group: 'فروشگاه‌های عمده گل و گیاه',
+    items: [
       { href: '/app/products', label: 'محصولات', icon: '🌷', feature: 'products.enabled' },
       { href: '/app/stock-ins', label: 'ثبت ورود گل', icon: '📥', feature: 'stockin.enabled' },
       { href: '/app/inventory', label: 'موجودی انبار', icon: '📦', feature: 'inventory.enabled' },
     ],
   },
   {
-    group: 'فروش',
+    group: 'گلفروشی',
     items: [
       { href: '/app/sales', label: 'فاکتورهای فروش', icon: '🧾', feature: 'sales.enabled' },
       { href: '/app/sales/new', label: 'ثبت فروش جدید', icon: '➕', feature: 'sales.enabled' },
@@ -57,13 +62,37 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
-    if (!tokenStore.access) {
-      router.replace('/auth/login');
-      return;
-    }
-    setUser(tokenStore.user);
-    setFeatures(tokenStore.features);
-    setReady(true);
+    let cancelled = false;
+
+    const loadSession = async () => {
+      if (!tokenStore.access) {
+        router.replace('/auth/login');
+        return;
+      }
+
+      setUser(tokenStore.user);
+      setFeatures(tokenStore.features);
+
+      try {
+        // Registration does not return feature flags; /auth/me is the
+        // authoritative source for the current tenant's resolved features.
+        const profile = await api<{ features?: Record<string, string> }>('/auth/me');
+        if (!cancelled && profile.features) {
+          tokenStore.features = profile.features;
+          setFeatures(profile.features);
+        }
+      } catch {
+        // Keep the last cached feature snapshot if the profile endpoint is
+        // temporarily unavailable. The API client handles expired sessions.
+      } finally {
+        if (!cancelled) setReady(true);
+      }
+    };
+
+    void loadSession();
+    return () => {
+      cancelled = true;
+    };
   }, [router]);
 
   if (!ready) return null;
