@@ -18,7 +18,6 @@ export default function NewFloristSalePage() {
   const [date, setDate] = useState(todayLocal());
   const [description, setDescription] = useState('');
   const [decorationFee, setDecorationFee] = useState('');
-  const [discount, setDiscount] = useState('');
   const [rows, setRows] = useState<SaleRow[]>([{ productId: '', quantity: '1', unitPrice: '', consumption: false }]);
   const [payments, setPayments] = useState<PayRow[]>([{ method: 'CASH', amount: '' }]);
   const [loading, setLoading] = useState(false);
@@ -43,12 +42,6 @@ export default function NewFloristSalePage() {
   const updatePayment = (index: number, patch: Partial<PayRow>) =>
     setPayments((current) => current.map((row, i) => i === index ? { ...row, ...patch } : row));
 
-  useEffect(() => {
-    if (payments.length === 1 && total > 0) {
-      setPayments((current) => [{ ...current[0], amount: String(total) }]);
-    }
-  }, [total]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError('');
@@ -56,10 +49,7 @@ export default function NewFloristSalePage() {
     if (validRows.length === 0) { setError('حداقل یک قلم معتبر به فاکتور اضافه کنید.'); return; }
     if (total <= 0) { setError('مبلغ نهایی باید بیشتر از صفر باشد.'); return; }
     const validPayments = payments.filter((p) => Number(p.amount) > 0);
-    if (!validPayments.length || Math.round(paid) !== Math.round(total)) {
-      setError('مجموع پرداخت‌ها باید دقیقاً با مبلغ نهایی فاکتور برابر باشد.');
-      return;
-    }
+    if (!validPayments.length) { setError('روش دریافت وجه را مشخص کنید.'); return; }
     if (validPayments.some((p) => p.method === 'CREDIT') && validPayments.length === 1) {
       // The current Little Store sales API records credit against the sale without a customer link.
     }
@@ -97,13 +87,23 @@ export default function NewFloristSalePage() {
         });
       }
 
-      const methods = new Set(validPayments.map((p) => p.method));
+      const savedSale = await api<any>(`/little-store/sales/${sale.id}`);
+      const serverTotal = Number(savedSale.total_amount ?? 0);
+      if (serverTotal <= 0) throw new Error('مبلغ فاکتور توسط سرور محاسبه نشد.');
+      const finalPayments = validPayments.length === 1
+        ? [{ ...validPayments[0], amount: String(serverTotal) }]
+        : validPayments;
+      const paymentSum = finalPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+      if (Math.round(paymentSum) !== Math.round(serverTotal)) {
+        throw new Error(`جمع پرداخت‌ها باید با مبلغ نهایی ${toman(serverTotal)} برابر باشد.`);
+      }
+      const methods = new Set(finalPayments.map((p) => p.method));
       const paymentMethod = methods.size > 1 ? 'MIXED' : validPayments[0].method;
       await api(`/little-store/sales/${sale.id}/post`, {
         method: 'POST',
         body: JSON.stringify({
           payment_method: paymentMethod,
-          payments: validPayments.map((p) => ({ payment_method: p.method, amount: Number(p.amount) })),
+          payments: finalPayments.map((p) => ({ payment_method: p.method, amount: Number(p.amount) })),
         }),
       });
       router.replace('/app/florist-sales');
@@ -176,15 +176,14 @@ export default function NewFloristSalePage() {
           <div className="space-y-3 rounded-lg bg-gray-50 p-4">
             <div className="flex items-center justify-between text-sm"><span>جمع فروش کالاها</span><b>{toman(subtotal - (Number(decorationFee) || 0))}</b></div>
             <div><label className="label">هزینه خدمات تزئین (تومان)</label><input className="input" dir="ltr" type="number" min="0" value={decorationFee} onChange={(e) => setDecorationFee(e.target.value)} placeholder="0" /></div>
-            <div><label className="label">تخفیف (تومان)</label><input className="input" dir="ltr" type="number" min="0" value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder="0" /></div>
             <div className="flex justify-between border-t pt-3"><span className="font-bold">مبلغ نهایی</span><b className="text-brand-700">{toman(total)}</b></div>
             <div className="flex justify-between text-sm"><span>جمع پرداخت‌ها</span><b>{toman(paid)}</b></div>
-            {Math.round(difference) !== 0 && <p className="text-xs text-red-600">اختلاف پرداخت و فاکتور: {toman(Math.abs(difference))}</p>}
+            <p className="text-xs text-gray-500">مبلغ نهایی کالاهایی که قیمتشان خودکار محاسبه می‌شود، هنگام ثبت از بک‌اند دریافت خواهد شد. اگر یک روش پرداخت انتخاب شود، کل مبلغ به همان روش ثبت می‌شود.</p>
           </div>
         </section>
 
         <div className="flex gap-2">
-          <button type="submit" disabled={loading || products.length === 0 || total <= 0 || Math.round(difference) !== 0} className="btn-primary px-8">{loading && <Spinner className="text-white" />} ثبت و نهایی‌کردن فاکتور</button>
+          <button type="submit" disabled={loading || products.length === 0 || total <= 0} className="btn-primary px-8">{loading && <Spinner className="text-white" />} ثبت و نهایی‌کردن فاکتور</button>
           <button type="button" onClick={() => router.push('/app/florist-sales')} className="btn-secondary">انصراف</button>
         </div>
       </form>
