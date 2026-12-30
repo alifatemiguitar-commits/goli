@@ -102,9 +102,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const logout = () => {
     const rt = tokenStore.refresh;
     if (rt) {
-      fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/logout`, {
+      // Use the shared API client so the configured fallback API URL and
+      // response handling stay consistent with the rest of the application.
+      void api('/auth/logout', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        auth: false,
         body: JSON.stringify({ refreshToken: rt }),
       }).catch(() => {});
     }
