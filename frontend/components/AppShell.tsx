@@ -15,13 +15,6 @@ interface NavItem {
 
 const NAV: { group: string; items: NavItem[] }[] = [
   {
-    group: 'کلی',
-    items: [
-      { href: '/app/dashboard', label: 'داشبورد', icon: '📊' },
-      { label: 'تیکت پشتیبانی', icon: '🎫', disabled: true },
-    ],
-  },
-  {
     group: 'گلخانه',
     items: [
       { href: '/app/greenhouses', label: 'مدیریت گلخانه', icon: '🏡', feature: 'greenhouses.enabled' },
@@ -38,30 +31,21 @@ const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: 'گلفروشی',
     items: [
-      { href: '/app/sales', label: 'فاکتورهای فروش', icon: '🧾', feature: 'sales.enabled' },
-      { href: '/app/sales/new', label: 'ثبت فروش جدید', icon: '➕', feature: 'sales.enabled' },
+      { href: '/app/dashboard', label: 'داشبورد گلفروشی', icon: '📊' },
+      { label: 'تیکت پشتیبانی', icon: '🎫', disabled: true },
+      { href: '/app/sales/new', label: 'فروش', icon: '➕', feature: 'sales.enabled' },
+      { href: '/app/sales', label: 'فاکتورها', icon: '🧾', feature: 'sales.enabled' },
+      { href: '/app/products', label: 'محصولات', icon: '🌷', feature: 'products.enabled' },
+      { href: '/app/inventory', label: 'موجودی انبار', icon: '📦', feature: 'inventory.enabled' },
       { href: '/app/customers', label: 'مشتریان', icon: '👥', feature: 'allcustomers.enabled' },
-      { href: '/app/credit-payments', label: 'دریافت نسیه', icon: '💰', feature: 'credit.enabled' },
-      { href: '/app/checks', label: 'چک‌ها', icon: '📄', feature: 'checks.enabled' },
-      { href: '/app/transport-costs', label: 'کرایه حمل', icon: '🚚', feature: 'transport.enabled' },
+      { label: 'تأمین‌کنندگان', icon: '🚛', disabled: true },
+      { label: 'هزینه‌ها', icon: '💸', disabled: true },
       { href: '/app/card-readers', label: 'کارت‌خوان‌ها', icon: '💳', feature: 'cardreaders.enabled' },
-    ],
-  },
-  {
-    group: 'گزارش',
-    items: [
-      { href: '/app/reports', label: 'گزارش‌ها', icon: '📈', feature: 'reports.basic' },
-    ],
-  },
-  {
-    group: 'حسابداری',
-    items: [
+      { label: 'کارت‌ها و حساب‌های بانکی', icon: '🏦', disabled: true },
+      { href: '/app/reports', label: 'گزارش', icon: '📈', feature: 'reports.basic' },
       { label: 'حسابداری روزانه', icon: '🧮', disabled: true },
-    ],
-  },
-  {
-    group: 'سیستم',
-    items: [
+      { label: 'گزارش‌ها', icon: '📊', disabled: true },
+      { label: 'سیستم', icon: '🖥️', disabled: true },
       { label: 'تنظیمات', icon: '⚙️', disabled: true },
       { href: '/app/settings/users', label: 'کاربران و دسترسی‌ها', icon: '🔐', feature: 'user_management.enabled' },
       { href: '/app/billing', label: 'اشتراک و پرداخت‌ها', icon: '⭐' },
@@ -165,7 +149,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
                 return (
                   <Link
-                    key={item.href}
+                    key={item.label}
                     href={item.href}
                     onClick={() => setMenuOpen(false)}
                     className={className}
