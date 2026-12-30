@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { api, ApiRequestError, toman } from '@/lib/api';
 import { Alert, Spinner } from '@/components/ui';
 
-type SaleRow = { productId: string; quantity: string; unitPrice: string; consumption: boolean };
+type SaleRow = { productId: string; unitId: string; quantity: string; unitPrice: string; consumption: boolean };
 type PayRow = { method: 'CASH' | 'CARD' | 'CREDIT'; amount: string };
 
 function todayLocal() {
@@ -15,10 +15,11 @@ function todayLocal() {
 export default function NewFloristSalePage() {
   const router = useRouter();
   const [products, setProducts] = useState<any[]>([]);
+  const [conversions, setConversions] = useState<Record<string, any[]>>({});
   const [date, setDate] = useState(todayLocal());
   const [description, setDescription] = useState('');
   const [decorationFee, setDecorationFee] = useState('');
-  const [rows, setRows] = useState<SaleRow[]>([{ productId: '', quantity: '1', unitPrice: '', consumption: false }]);
+  const [rows, setRows] = useState<SaleRow[]>([{ productId: '', unitId: '', quantity: '1', unitPrice: '', consumption: false }]);
   const [payments, setPayments] = useState<PayRow[]>([{ method: 'CASH', amount: '' }]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -44,6 +45,23 @@ export default function NewFloristSalePage() {
   const updatePayment = (index: number, patch: Partial<PayRow>) =>
     setPayments((current) => current.map((row, i) => i === index ? { ...row, ...patch } : row));
 
+  const selectProduct = async (index: number, productId: string) => {
+    const product = products.find((p) => p.id === productId);
+    updateRow(index, {
+      productId,
+      unitId: product?.base_unit_id ?? '',
+      unitPrice: product?.pricing_method === 'MANUAL' ? String(product.manual_sale_price ?? '') : '',
+    });
+    if (productId && !conversions[productId]) {
+      try {
+        const data = await api<any[]>(`/little-store/products/${productId}/conversions`);
+        setConversions((current) => ({ ...current, [productId]: data }));
+      } catch {
+        setConversions((current) => ({ ...current, [productId]: [] }));
+      }
+    }
+  };
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError('');
@@ -65,12 +83,12 @@ export default function NewFloristSalePage() {
 
       for (const row of validRows) {
         const product = products.find((p) => p.id === row.productId);
-        if (!product?.base_unit_id) throw new Error('واحد پایه یکی از کالاها پیدا نشد.');
+        if (!product?.base_unit_id || !row.unitId) throw new Error('واحد کالا مشخص نشده است.');
         await api(`/little-store/sales/${sale.id}/items`, {
           method: 'POST',
           body: JSON.stringify({
             product_id: row.productId,
-            unit_id: product.base_unit_id,
+            unit_id: row.unitId,
             quantity: Number(row.quantity),
             unit_price: row.consumption ? 0 : Number(row.unitPrice),
             is_consumption: row.consumption,
@@ -133,9 +151,18 @@ export default function NewFloristSalePage() {
             return <div key={index} className="grid grid-cols-12 items-end gap-2 rounded-lg border border-gray-100 p-3">
               <div className="col-span-12 sm:col-span-5">
                 <label className="label">کالا</label>
-                <select className="input" value={row.productId} onChange={(e) => { const selected = products.find((p) => p.id === e.target.value); updateRow(index, { productId: e.target.value, unitPrice: selected?.pricing_method === 'MANUAL' ? String(selected.manual_sale_price ?? '') : '' }); }} required>
+                <select className="input" value={row.productId} onChange={(e) => { void selectProduct(index, e.target.value); }} required>
                   <option value="">انتخاب کالا…</option>
-                  {products.map((p) => <option key={p.id} value={p.id}>{p.name} — {p.base_unit?.name ?? 'واحد نامشخص'}</option>)}
+                  {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </div>
+              <div className="col-span-6 sm:col-span-2">
+                <label className="label">واحد</label>
+                <select className="input" value={row.unitId} onChange={(e) => updateRow(index, { unitId: e.target.value })} required>
+                  {product?.base_unit && <option value={product.base_unit_id}>{product.base_unit.name} (پایه)</option>}
+                  {(conversions[row.productId] ?? []).filter((conversion) => row.consumption ? conversion.is_consumption_unit : conversion.is_sale_unit).map((conversion) => (
+                    <option key={conversion.id} value={conversion.from_unit_id}>{conversion.from_unit?.name ?? 'واحد تبدیل'}</option>
+                  ))}
                 </select>
               </div>
               <div className="col-span-6 sm:col-span-2">
@@ -147,7 +174,7 @@ export default function NewFloristSalePage() {
                 <input className="input" dir="ltr" type="number" min="0" value={row.unitPrice} disabled={row.consumption || product?.pricing_method === 'MANUAL'} onChange={(e) => updateRow(index, { unitPrice: e.target.value })} placeholder={row.consumption ? 'مصرفی؛ بدون مبلغ فروش' : product?.pricing_method === 'MANUAL' ? 'طبق قیمت ثبت‌شده کالا' : product?.pricing_method === 'AUTO_PROFIT' ? 'محاسبه خودکار بر اساس FIFO' : 'قیمت واحد'} />
               </div>
               <div className="col-span-12 flex flex-wrap items-center justify-between gap-2">
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={row.consumption} onChange={(e) => updateRow(index, { consumption: e.target.checked })} /> مصرف در تزئین (از انبار کم شود و جداگانه فروخته نشود)</label>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={row.consumption} onChange={(e) => updateRow(index, { consumption: e.target.checked, unitId: product?.base_unit_id ?? row.unitId })} /> مصرف در تزئین (از انبار کم شود و جداگانه فروخته نشود)</label>
                 <div className="flex items-center gap-2">
                   {rows.length > 1 && <button type="button" onClick={() => setRows((current) => current.filter((_, i) => i !== index))} className="btn-ghost text-xs text-red-600">حذف</button>}
                   <span className="text-xs text-gray-500">{toman(row.consumption ? 0 : (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0))}</span>
@@ -155,7 +182,7 @@ export default function NewFloristSalePage() {
               </div>
             </div>;
           })}
-          <button type="button" onClick={() => setRows((current) => [...current, { productId: '', quantity: '1', unitPrice: '', consumption: false }])} className="btn-secondary text-sm">+ افزودن قلم</button>
+          <button type="button" onClick={() => setRows((current) => [...current, { productId: '', unitId: '', quantity: '1', unitPrice: '', consumption: false }])} className="btn-secondary text-sm">+ افزودن قلم</button>
           <p className="text-xs text-gray-500">برای روبان، کاغذ، اسفنج و وسایلی که در ساخت سفارش استفاده می‌شوند، گزینه «مصرف در تزئین» را فعال کنید.</p>
         </section>
 
