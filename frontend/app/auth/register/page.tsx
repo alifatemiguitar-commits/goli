@@ -43,8 +43,25 @@ export default function RegisterPage() {
     e.preventDefault();
     setError('');
 
-    if (!form.email.trim() && !form.mobile.trim()) {
+    const storeName = form.storeName.trim();
+    const ownerName = form.ownerName.trim();
+    const mobile = form.mobile.trim();
+    const email = form.email.trim();
+
+    if (storeName.length < 3) {
+      setError('نام فروشگاه باید حداقل ۳ کاراکتر باشد');
+      return;
+    }
+    if (ownerName.length < 3) {
+      setError('نام مالک باید حداقل ۳ کاراکتر باشد');
+      return;
+    }
+    if (!email && !mobile) {
       setError('حداقل یکی از ایمیل یا شماره موبایل را وارد کنید');
+      return;
+    }
+    if (mobile && !/^09\d{9}$/.test(mobile)) {
+      setError('شماره موبایل باید با 09 شروع شود و ۱۱ رقم باشد');
       return;
     }
     if (!passwordValid) {
@@ -62,10 +79,10 @@ export default function RegisterPage() {
         method: 'POST',
         auth: false,
         body: JSON.stringify({
-          storeName: form.storeName.trim(),
-          ownerName: form.ownerName.trim(),
-          email: form.email.trim() || undefined,
-          mobile: form.mobile.trim() || undefined,
+          storeName,
+          ownerName,
+          email: email || undefined,
+          mobile: mobile || undefined,
           password: form.password,
           acceptTerms: true,
         }),
@@ -95,18 +112,18 @@ export default function RegisterPage() {
 
           <div>
             <label className="label">نام فروشگاه</label>
-            <input className="input" value={form.storeName} onChange={(e) => set('storeName', e.target.value)} placeholder="مثلاً: گلفروشی گلستان" required />
+            <input className="input" value={form.storeName} onChange={(e) => set('storeName', e.target.value)} placeholder="مثلاً: گلفروشی گلستان" minLength={3} maxLength={200} required />
           </div>
 
           <div>
             <label className="label">نام مالک</label>
-            <input className="input" value={form.ownerName} onChange={(e) => set('ownerName', e.target.value)} placeholder="نام و نام خانوادگی" required />
+            <input className="input" value={form.ownerName} onChange={(e) => set('ownerName', e.target.value)} placeholder="نام و نام خانوادگی" minLength={3} maxLength={150} required />
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="label">شماره موبایل</label>
-              <input className="input" dir="ltr" value={form.mobile} onChange={(e) => set('mobile', e.target.value)} placeholder="0912..." />
+              <input className="input" dir="ltr" type="tel" inputMode="numeric" pattern="09[0-9]{9}" maxLength={11} value={form.mobile} onChange={(e) => set('mobile', e.target.value)} placeholder="0912..." />
             </div>
             <div>
               <label className="label">ایمیل (اختیاری)</label>
@@ -116,7 +133,7 @@ export default function RegisterPage() {
 
           <div>
             <label className="label">رمز عبور</label>
-            <input className="input" dir="ltr" type="password" value={form.password} onChange={(e) => set('password', e.target.value)} required />
+            <input className="input" dir="ltr" type="password" value={form.password} onChange={(e) => set('password', e.target.value)} required autoComplete="new-password" />
             {form.password && (
               <div className="mt-2">
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200">
