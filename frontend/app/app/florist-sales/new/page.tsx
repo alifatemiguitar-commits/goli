@@ -37,7 +37,7 @@ export default function NewFloristSalePage() {
       : Number(row.unitPrice) || 0;
     return sum + (Number(row.quantity) || 0) * unitPrice;
   }, 0) + (Number(decorationFee) || 0), [rows, decorationFee, products]);
-  const total = Math.max(0, subtotal - (Number(discount) || 0));
+  const total = subtotal;
 
   const updateRow = (index: number, patch: Partial<SaleRow>) =>
     setRows((current) => current.map((row, i) => i === index ? { ...row, ...patch } : row));
@@ -49,12 +49,8 @@ export default function NewFloristSalePage() {
     setError('');
     const validRows = rows.filter((r) => r.productId && Number(r.quantity) > 0 && (r.consumption || Number(r.unitPrice) >= 0));
     if (validRows.length === 0) { setError('حداقل یک قلم معتبر به فاکتور اضافه کنید.'); return; }
-    if (total <= 0) { setError('مبلغ نهایی باید بیشتر از صفر باشد.'); return; }
-    const validPayments = payments.filter((p) => Number(p.amount) > 0);
+    const validPayments = payments.length === 1 ? payments : payments.filter((p) => Number(p.amount) > 0);
     if (!validPayments.length) { setError('روش دریافت وجه را مشخص کنید.'); return; }
-    if (validPayments.some((p) => p.method === 'CREDIT') && validPayments.length === 1) {
-      // The current Little Store sales API records credit against the sale without a customer link.
-    }
 
     setLoading(true);
     try {
@@ -92,8 +88,8 @@ export default function NewFloristSalePage() {
       const savedSale = await api<any>(`/little-store/sales/${sale.id}`);
       const serverTotal = Number(savedSale.total_amount ?? 0);
       if (serverTotal <= 0) throw new Error('مبلغ فاکتور توسط سرور محاسبه نشد.');
-      const finalPayments = validPayments.length === 1
-        ? [{ ...validPayments[0], amount: String(serverTotal) }]
+      const finalPayments = payments.length === 1
+        ? [{ ...payments[0], amount: String(serverTotal) }]
         : validPayments;
       const paymentSum = finalPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
       if (Math.round(paymentSum) !== Math.round(serverTotal)) {
