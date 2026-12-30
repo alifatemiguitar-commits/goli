@@ -93,12 +93,18 @@ export async function api<T = unknown>(
 
   let res = await fetch(`${API_URL}${path}`, { ...init, headers });
 
-  // اگر 401 بود و توکن داریم، یک‌بار refresh و تلاش مجدد
-  if (res.status === 401 && auth && tokenStore.refresh) {
-    if (!refreshing) refreshing = tryRefresh();
-    const ok = await refreshing;
-    refreshing = null;
-    if (ok) {
+  // هر 401 احراز هویت باید یا با refresh اصلاح شود یا نشست محلی را پاک کند.
+  if (res.status === 401 && auth) {
+    let refreshed = false;
+
+    if (tokenStore.refresh) {
+      if (!refreshing) refreshing = tryRefresh();
+      const currentRefresh = refreshing;
+      refreshed = await currentRefresh;
+      if (refreshing === currentRefresh) refreshing = null;
+    }
+
+    if (refreshed) {
       headers['Authorization'] = `Bearer ${tokenStore.access}`;
       res = await fetch(`${API_URL}${path}`, { ...init, headers });
     } else {
