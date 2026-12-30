@@ -31,11 +31,13 @@ export default function NewFloristSalePage() {
 
   const subtotal = useMemo(() => rows.reduce((sum, row) => {
     if (row.consumption) return sum;
-    return sum + (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0);
-  }, 0) + (Number(decorationFee) || 0), [rows, decorationFee]);
+    const product = products.find((p) => p.id === row.productId);
+    const unitPrice = product?.pricing_method === 'MANUAL'
+      ? Number(product.manual_sale_price) || 0
+      : Number(row.unitPrice) || 0;
+    return sum + (Number(row.quantity) || 0) * unitPrice;
+  }, 0) + (Number(decorationFee) || 0), [rows, decorationFee, products]);
   const total = Math.max(0, subtotal - (Number(discount) || 0));
-  const paid = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-  const difference = total - paid;
 
   const updateRow = (index: number, patch: Partial<SaleRow>) =>
     setRows((current) => current.map((row, i) => i === index ? { ...row, ...patch } : row));
@@ -135,7 +137,7 @@ export default function NewFloristSalePage() {
             return <div key={index} className="grid grid-cols-12 items-end gap-2 rounded-lg border border-gray-100 p-3">
               <div className="col-span-12 sm:col-span-5">
                 <label className="label">کالا</label>
-                <select className="input" value={row.productId} onChange={(e) => updateRow(index, { productId: e.target.value, unitPrice: '' })} required>
+                <select className="input" value={row.productId} onChange={(e) => { const selected = products.find((p) => p.id === e.target.value); updateRow(index, { productId: e.target.value, unitPrice: selected?.pricing_method === 'MANUAL' ? String(selected.manual_sale_price ?? '') : '' }); }} required>
                   <option value="">انتخاب کالا…</option>
                   {products.map((p) => <option key={p.id} value={p.id}>{p.name} — {p.base_unit?.name ?? 'واحد نامشخص'}</option>)}
                 </select>
@@ -177,13 +179,12 @@ export default function NewFloristSalePage() {
             <div className="flex items-center justify-between text-sm"><span>جمع فروش کالاها</span><b>{toman(subtotal - (Number(decorationFee) || 0))}</b></div>
             <div><label className="label">هزینه خدمات تزئین (تومان)</label><input className="input" dir="ltr" type="number" min="0" value={decorationFee} onChange={(e) => setDecorationFee(e.target.value)} placeholder="0" /></div>
             <div className="flex justify-between border-t pt-3"><span className="font-bold">مبلغ نهایی</span><b className="text-brand-700">{toman(total)}</b></div>
-            <div className="flex justify-between text-sm"><span>جمع پرداخت‌ها</span><b>{toman(paid)}</b></div>
             <p className="text-xs text-gray-500">مبلغ نهایی کالاهایی که قیمتشان خودکار محاسبه می‌شود، هنگام ثبت از بک‌اند دریافت خواهد شد. اگر یک روش پرداخت انتخاب شود، کل مبلغ به همان روش ثبت می‌شود.</p>
           </div>
         </section>
 
         <div className="flex gap-2">
-          <button type="submit" disabled={loading || products.length === 0 || total <= 0} className="btn-primary px-8">{loading && <Spinner className="text-white" />} ثبت و نهایی‌کردن فاکتور</button>
+          <button type="submit" disabled={loading || products.length === 0 || rows.every((r) => !r.productId || Number(r.quantity) <= 0)} className="btn-primary px-8">{loading && <Spinner className="text-white" />} ثبت و نهایی‌کردن فاکتور</button>
           <button type="button" onClick={() => router.push('/app/florist-sales')} className="btn-secondary">انصراف</button>
         </div>
       </form>
