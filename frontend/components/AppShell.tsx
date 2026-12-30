@@ -5,15 +5,22 @@ import { usePathname, useRouter } from 'next/navigation';
 import { api, tokenStore } from '@/lib/api';
 
 interface NavItem {
-  href: string;
+  href?: string;
   label: string;
   feature?: string;
   icon: string;
   permission?: string;
+  disabled?: boolean;
 }
 
 const NAV: { group: string; items: NavItem[] }[] = [
-  { group: 'کلی', items: [{ href: '/app/dashboard', label: 'داشبورد', icon: '📊' }] },
+  {
+    group: 'کلی',
+    items: [
+      { href: '/app/dashboard', label: 'داشبورد', icon: '📊' },
+      { label: 'تیکت پشتیبانی', icon: '🎫', disabled: true },
+    ],
+  },
   {
     group: 'گلخانه',
     items: [
@@ -37,18 +44,27 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { href: '/app/credit-payments', label: 'دریافت نسیه', icon: '💰', feature: 'credit.enabled' },
       { href: '/app/checks', label: 'چک‌ها', icon: '📄', feature: 'checks.enabled' },
       { href: '/app/transport-costs', label: 'کرایه حمل', icon: '🚚', feature: 'transport.enabled' },
-      { href: '/app/card-readers', label: 'کارتخوان‌ها', icon: '💳', feature: 'cardreaders.enabled' },
+      { href: '/app/card-readers', label: 'کارت‌خوان‌ها', icon: '💳', feature: 'cardreaders.enabled' },
     ],
   },
   {
     group: 'گزارش',
-    items: [{ href: '/app/reports', label: 'گزارش‌ها', icon: '📈', feature: 'reports.basic' }],
+    items: [
+      { href: '/app/reports', label: 'گزارش‌ها', icon: '📈', feature: 'reports.basic' },
+    ],
+  },
+  {
+    group: 'حسابداری',
+    items: [
+      { label: 'حسابداری روزانه', icon: '🧮', disabled: true },
+    ],
   },
   {
     group: 'سیستم',
     items: [
-      { href: '/app/settings/users', label: 'کاربران و دسترسی', icon: '🔐', feature: 'user_management.enabled' },
-      { href: '/app/billing', label: 'اشتراک و پرداخت', icon: '⭐' },
+      { label: 'تنظیمات', icon: '⚙️', disabled: true },
+      { href: '/app/settings/users', label: 'کاربران و دسترسی‌ها', icon: '🔐', feature: 'user_management.enabled' },
+      { href: '/app/billing', label: 'اشتراک و پرداخت‌ها', icon: '⭐' },
     ],
   },
 ];
@@ -128,15 +144,31 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <div key={g.group} className="mb-4">
               <div className="mb-1 px-2 text-[11px] font-semibold text-gray-400">{g.group}</div>
               {items.map((item) => {
-                const active = pathname === item.href || pathname.startsWith(item.href + '/');
+                const active = Boolean(item.href && (pathname === item.href || pathname.startsWith(item.href + '/')));
+                const className = `mb-0.5 flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors ${
+                  item.disabled
+                    ? 'cursor-not-allowed text-gray-400'
+                    : active
+                      ? 'bg-brand-50 font-medium text-brand-700'
+                      : 'text-gray-600 hover:bg-gray-50'
+                }`;
+
+                if (item.disabled || !item.href) {
+                  return (
+                    <div key={item.label} aria-disabled="true" title="این بخش هنوز فعال نشده است" className={className}>
+                      <span>{item.icon}</span>
+                      <span>{item.label}</span>
+                      <span className="mr-auto text-[10px] text-gray-400">به‌زودی</span>
+                    </div>
+                  );
+                }
+
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
                     onClick={() => setMenuOpen(false)}
-                    className={`mb-0.5 flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors ${
-                      active ? 'bg-brand-50 font-medium text-brand-700' : 'text-gray-600 hover:bg-gray-50'
-                    }`}
+                    className={className}
                   >
                     <span>{item.icon}</span>
                     {item.label}
