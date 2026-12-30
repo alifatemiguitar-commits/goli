@@ -160,7 +160,7 @@ export default function NewFloristSalePage() {
                 <label className="label">واحد</label>
                 <select className="input" value={row.unitId} onChange={(e) => updateRow(index, { unitId: e.target.value })} required>
                   {product?.base_unit && <option value={product.base_unit_id}>{product.base_unit.name} (پایه)</option>}
-                  {(conversions[row.productId] ?? []).filter((conversion) => row.consumption ? conversion.is_consumption_unit : conversion.is_sale_unit).map((conversion) => (
+                  {(conversions[row.productId] ?? []).filter((conversion) => conversion.to_unit_id === product?.base_unit_id && (row.consumption ? conversion.is_consumption_unit : conversion.is_sale_unit)).map((conversion) => (
                     <option key={conversion.id} value={conversion.from_unit_id}>{conversion.from_unit?.name ?? 'واحد تبدیل'}</option>
                   ))}
                 </select>
