@@ -18,16 +18,29 @@ function ResetForm() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+
+    const normalizedMobile = mobile.trim();
+    const normalizedCode = code.trim();
+
+    if (!/^09\d{9}$/.test(normalizedMobile)) {
+      setError('شماره موبایل باید با 09 شروع شود و ۱۱ رقم باشد');
+      return;
+    }
+    if (!/^\d{4,8}$/.test(normalizedCode)) {
+      setError('کد تأیید باید بین ۴ تا ۸ رقم باشد');
+      return;
+    }
     if (!(newPassword.length >= 8 && /[a-z]/.test(newPassword) && /[A-Z]/.test(newPassword) && /\d/.test(newPassword))) {
       setError('رمز جدید باید حداقل ۸ کاراکتر و شامل حروف بزرگ، کوچک و عدد باشد');
       return;
     }
+
     setLoading(true);
     try {
       await api('/auth/reset-password/sms', {
         method: 'POST',
         auth: false,
-        body: JSON.stringify({ mobile: mobile.trim(), code: code.trim(), newPassword }),
+        body: JSON.stringify({ mobile: normalizedMobile, code: normalizedCode, newPassword }),
       });
       setDone(true);
       setTimeout(() => router.replace('/auth/login'), 2000);
@@ -45,15 +58,46 @@ function ResetForm() {
 
       <div>
         <label className="label">شماره موبایل</label>
-        <input className="input" dir="ltr" value={mobile} onChange={(e) => setMobile(e.target.value)} required />
+        <input
+          className="input"
+          dir="ltr"
+          type="tel"
+          inputMode="numeric"
+          pattern="09[0-9]{9}"
+          maxLength={11}
+          value={mobile}
+          onChange={(e) => setMobile(e.target.value)}
+          required
+        />
       </div>
       <div>
         <label className="label">کد تأیید پیامکی</label>
-        <input className="input text-center text-lg tracking-[0.5em]" dir="ltr" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} placeholder="——————" required />
+        <input
+          className="input text-center text-lg tracking-[0.5em]"
+          dir="ltr"
+          type="text"
+          inputMode="numeric"
+          pattern="[0-9]{4,8}"
+          minLength={4}
+          maxLength={8}
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          placeholder="کد پیامک‌شده"
+          required
+        />
+        <p className="mt-1 text-xs text-gray-500">کد تأیید می‌تواند ۴ تا ۸ رقم باشد.</p>
       </div>
       <div>
         <label className="label">رمز عبور جدید</label>
-        <input className="input" dir="ltr" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+        <input
+          className="input"
+          dir="ltr"
+          type="password"
+          autoComplete="new-password"
+          value={newPassword}
+          onChange={(e) => setNewPassword(e.target.value)}
+          required
+        />
       </div>
 
       <button type="submit" disabled={loading || done} className="btn-primary w-full">
