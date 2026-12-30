@@ -144,7 +144,7 @@ export default function NewFloristSalePage() {
               </div>
               <div className="col-span-6 sm:col-span-3">
                 <label className="label">قیمت فروش واحد (تومان)</label>
-                <input className="input" dir="ltr" type="number" min="0" value={row.unitPrice} disabled={row.consumption || product?.pricing_method === 'MANUAL'} onChange={(e) => updateRow(index, { unitPrice: e.target.value })} placeholder={row.consumption ? 'مصرفی؛ بدون مبلغ فروش' : product?.pricing_method === 'MANUAL' ? 'طبق قیمت ثبت‌شده کالا' : 'قیمت واحد'} />
+                <input className="input" dir="ltr" type="number" min="0" value={row.unitPrice} disabled={row.consumption || product?.pricing_method === 'MANUAL'} onChange={(e) => updateRow(index, { unitPrice: e.target.value })} placeholder={row.consumption ? 'مصرفی؛ بدون مبلغ فروش' : product?.pricing_method === 'MANUAL' ? 'طبق قیمت ثبت‌شده کالا' : product?.pricing_method === 'AUTO_PROFIT' ? 'محاسبه خودکار بر اساس FIFO' : 'قیمت واحد'} />
               </div>
               <div className="col-span-12 flex flex-wrap items-center justify-between gap-2">
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={row.consumption} onChange={(e) => updateRow(index, { consumption: e.target.checked })} /> مصرف در تزئین (از انبار کم شود و جداگانه فروخته نشود)</label>
@@ -174,7 +174,7 @@ export default function NewFloristSalePage() {
           <div className="space-y-3 rounded-lg bg-gray-50 p-4">
             <div className="flex items-center justify-between text-sm"><span>جمع فروش کالاها</span><b>{toman(subtotal - (Number(decorationFee) || 0))}</b></div>
             <div><label className="label">هزینه خدمات تزئین (تومان)</label><input className="input" dir="ltr" type="number" min="0" value={decorationFee} onChange={(e) => setDecorationFee(e.target.value)} placeholder="0" /></div>
-            <div className="flex justify-between border-t pt-3"><span className="font-bold">مبلغ نهایی</span><b className="text-brand-700">{toman(total)}</b></div>
+            <div className="flex justify-between border-t pt-3"><span className="font-bold">جمع تقریبی</span><b className="text-brand-700">{toman(total)}</b></div>
             <p className="text-xs text-gray-500">مبلغ نهایی کالاهایی که قیمتشان خودکار محاسبه می‌شود، هنگام ثبت از بک‌اند دریافت خواهد شد. اگر یک روش پرداخت انتخاب شود، کل مبلغ به همان روش ثبت می‌شود.</p>
           </div>
         </section>
