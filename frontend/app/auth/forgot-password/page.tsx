@@ -15,15 +15,20 @@ export default function ForgotPasswordPage() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    const normalizedMobile = mobile.trim();
+    if (!/^09\d{9}$/.test(normalizedMobile)) {
+      setError('شماره موبایل باید با 09 شروع شود و ۱۱ رقم باشد');
+      return;
+    }
     setLoading(true);
     try {
       await api('/auth/forgot-password/sms', {
         method: 'POST',
         auth: false,
-        body: JSON.stringify({ mobile: mobile.trim() }),
+        body: JSON.stringify({ mobile: normalizedMobile }),
       });
       setDone(true);
-      setTimeout(() => router.push(`/auth/reset-password?mobile=${encodeURIComponent(mobile.trim())}`), 1500);
+      setTimeout(() => router.push(`/auth/reset-password?mobile=${encodeURIComponent(normalizedMobile)}`), 1500);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'خطا در اتصال به سرور');
     } finally {
@@ -46,7 +51,7 @@ export default function ForgotPasswordPage() {
 
           <div>
             <label className="label">شماره موبایل</label>
-            <input className="input" dir="ltr" value={mobile} onChange={(e) => setMobile(e.target.value)} placeholder="09123456789" required autoFocus />
+            <input className="input" dir="ltr" type="tel" inputMode="numeric" pattern="09[0-9]{9}" maxLength={11} value={mobile} onChange={(e) => setMobile(e.target.value)} placeholder="09123456789" required autoFocus />
           </div>
 
           <button type="submit" disabled={loading || done} className="btn-primary w-full">
