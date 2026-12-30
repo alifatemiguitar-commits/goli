@@ -1,0 +1,193 @@
+'use client';
+import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { api, ApiRequestError, toman } from '@/lib/api';
+import { Alert, Spinner } from '@/components/ui';
+
+type SaleRow = { productId: string; quantity: string; unitPrice: string; consumption: boolean };
+type PayRow = { method: 'CASH' | 'CARD' | 'CREDIT'; amount: string };
+
+function todayLocal() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export default function NewFloristSalePage() {
+  const router = useRouter();
+  const [products, setProducts] = useState<any[]>([]);
+  const [date, setDate] = useState(todayLocal());
+  const [description, setDescription] = useState('');
+  const [decorationFee, setDecorationFee] = useState('');
+  const [discount, setDiscount] = useState('');
+  const [rows, setRows] = useState<SaleRow[]>([{ productId: '', quantity: '1', unitPrice: '', consumption: false }]);
+  const [payments, setPayments] = useState<PayRow[]>([{ method: 'CASH', amount: '' }]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api<any[]>('/little-store/products')
+      .then((data) => setProducts(data.filter((p) => p.is_active)))
+      .catch((e) => setError(e instanceof ApiRequestError ? e.message : 'دریافت فهرست کالاها ناموفق بود'));
+  }, []);
+
+  const subtotal = useMemo(() => rows.reduce((sum, row) => {
+    if (row.consumption) return sum;
+    return sum + (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0);
+  }, 0) + (Number(decorationFee) || 0), [rows, decorationFee]);
+  const total = Math.max(0, subtotal - (Number(discount) || 0));
+  const paid = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  const difference = total - paid;
+
+  const updateRow = (index: number, patch: Partial<SaleRow>) =>
+    setRows((current) => current.map((row, i) => i === index ? { ...row, ...patch } : row));
+  const updatePayment = (index: number, patch: Partial<PayRow>) =>
+    setPayments((current) => current.map((row, i) => i === index ? { ...row, ...patch } : row));
+
+  useEffect(() => {
+    if (payments.length === 1 && total > 0) {
+      setPayments((current) => [{ ...current[0], amount: String(total) }]);
+    }
+  }, [total]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError('');
+    const validRows = rows.filter((r) => r.productId && Number(r.quantity) > 0 && (r.consumption || Number(r.unitPrice) >= 0));
+    if (validRows.length === 0) { setError('حداقل یک قلم معتبر به فاکتور اضافه کنید.'); return; }
+    if (total <= 0) { setError('مبلغ نهایی باید بیشتر از صفر باشد.'); return; }
+    const validPayments = payments.filter((p) => Number(p.amount) > 0);
+    if (!validPayments.length || Math.round(paid) !== Math.round(total)) {
+      setError('مجموع پرداخت‌ها باید دقیقاً با مبلغ نهایی فاکتور برابر باشد.');
+      return;
+    }
+    if (validPayments.some((p) => p.method === 'CREDIT') && validPayments.length === 1) {
+      // The current Little Store sales API records credit against the sale without a customer link.
+    }
+
+    setLoading(true);
+    try {
+      const sale = await api<any>('/little-store/sales', {
+        method: 'POST',
+        body: JSON.stringify({
+          sale_no: `GF-${Date.now()}`,
+          sale_date: date,
+          description: description || undefined,
+        }),
+      });
+
+      for (const row of validRows) {
+        const product = products.find((p) => p.id === row.productId);
+        if (!product?.base_unit_id) throw new Error('واحد پایه یکی از کالاها پیدا نشد.');
+        await api(`/little-store/sales/${sale.id}/items`, {
+          method: 'POST',
+          body: JSON.stringify({
+            product_id: row.productId,
+            unit_id: product.base_unit_id,
+            quantity: Number(row.quantity),
+            unit_price: row.consumption ? 0 : Number(row.unitPrice),
+            is_consumption: row.consumption,
+          }),
+        });
+      }
+
+      if (Number(decorationFee) > 0) {
+        await api(`/little-store/sales/${sale.id}/decoration-fee`, {
+          method: 'PATCH',
+          body: JSON.stringify({ amount: Number(decorationFee) }),
+        });
+      }
+
+      const methods = new Set(validPayments.map((p) => p.method));
+      const paymentMethod = methods.size > 1 ? 'MIXED' : validPayments[0].method;
+      await api(`/little-store/sales/${sale.id}/post`, {
+        method: 'POST',
+        body: JSON.stringify({
+          payment_method: paymentMethod,
+          payments: validPayments.map((p) => ({ payment_method: p.method, amount: Number(p.amount) })),
+        }),
+      });
+      router.replace('/app/florist-sales');
+    } catch (e) {
+      setError(e instanceof ApiRequestError ? e.message : e instanceof Error ? e.message : 'ثبت فاکتور کامل نشد. اگر پیش‌نویس ساخته شده باشد، آن را در فهرست فروش می‌بینید.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-5xl">
+      <div className="mb-6 flex items-center justify-between gap-3">
+        <div><h1 className="text-xl font-bold">فاکتور فروش گلفروشی</h1><p className="mt-1 text-sm text-gray-500">فروش کالا، مصرف لوازم تزئینی و دریافت دستمزد گل‌آرایی</p></div>
+        <button type="button" onClick={() => router.push('/app/florist-sales')} className="btn-secondary">بازگشت</button>
+      </div>
+      {error && <div className="mb-4"><Alert kind="error">{error}</Alert></div>}
+
+      <form onSubmit={submit} className="space-y-5">
+        <section className="card grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div><label className="label">تاریخ فاکتور</label><input className="input" type="date" dir="ltr" value={date} onChange={(e) => setDate(e.target.value)} required /></div>
+          <div><label className="label">توضیحات سفارش</label><input className="input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="مثلاً دسته‌گل تولد" /></div>
+        </section>
+
+        <section className="card space-y-3">
+          <h2 className="font-bold">کالاهای فروخته‌شده و اقلام مصرفی</h2>
+          {rows.map((row, index) => {
+            const product = products.find((p) => p.id === row.productId);
+            return <div key={index} className="grid grid-cols-12 items-end gap-2 rounded-lg border border-gray-100 p-3">
+              <div className="col-span-12 sm:col-span-5">
+                <label className="label">کالا</label>
+                <select className="input" value={row.productId} onChange={(e) => updateRow(index, { productId: e.target.value, unitPrice: '' })} required>
+                  <option value="">انتخاب کالا…</option>
+                  {products.map((p) => <option key={p.id} value={p.id}>{p.name} — {p.base_unit?.name ?? 'واحد نامشخص'}</option>)}
+                </select>
+              </div>
+              <div className="col-span-6 sm:col-span-2">
+                <label className="label">تعداد / مقدار</label>
+                <input className="input" dir="ltr" type="number" min="0.001" step="0.001" value={row.quantity} onChange={(e) => updateRow(index, { quantity: e.target.value })} required />
+              </div>
+              <div className="col-span-6 sm:col-span-3">
+                <label className="label">قیمت فروش واحد (تومان)</label>
+                <input className="input" dir="ltr" type="number" min="0" value={row.unitPrice} disabled={row.consumption || product?.pricing_method === 'MANUAL'} onChange={(e) => updateRow(index, { unitPrice: e.target.value })} placeholder={row.consumption ? 'مصرفی؛ بدون مبلغ فروش' : product?.pricing_method === 'MANUAL' ? 'طبق قیمت ثبت‌شده کالا' : 'قیمت واحد'} />
+              </div>
+              <div className="col-span-12 flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={row.consumption} onChange={(e) => updateRow(index, { consumption: e.target.checked })} /> مصرف در تزئین (از انبار کم شود و جداگانه فروخته نشود)</label>
+                <div className="flex items-center gap-2">
+                  {rows.length > 1 && <button type="button" onClick={() => setRows((current) => current.filter((_, i) => i !== index))} className="btn-ghost text-xs text-red-600">حذف</button>}
+                  <span className="text-xs text-gray-500">{toman(row.consumption ? 0 : (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0))}</span>
+                </div>
+              </div>
+            </div>;
+          })}
+          <button type="button" onClick={() => setRows((current) => [...current, { productId: '', quantity: '1', unitPrice: '', consumption: false }])} className="btn-secondary text-sm">+ افزودن قلم</button>
+          <p className="text-xs text-gray-500">برای روبان، کاغذ، اسفنج و وسایلی که در ساخت سفارش استفاده می‌شوند، گزینه «مصرف در تزئین» را فعال کنید.</p>
+        </section>
+
+        <section className="card grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <div className="space-y-3">
+            <h2 className="font-bold">پرداخت مشتری</h2>
+            {payments.map((payment, index) => <div key={index} className="flex items-end gap-2">
+              <div className="flex-1"><label className="label">روش پرداخت</label><select className="input" value={payment.method} onChange={(e) => updatePayment(index, { method: e.target.value as PayRow['method'] })}>
+                <option value="CASH">نقدی</option><option value="CARD">کارتخوان / کارت</option><option value="CREDIT">نسیه</option>
+              </select></div>
+              <div className="flex-1"><label className="label">مبلغ (تومان)</label><input className="input" dir="ltr" type="number" min="0" value={payment.amount} onChange={(e) => updatePayment(index, { amount: e.target.value })} /></div>
+              {payments.length > 1 && <button type="button" onClick={() => setPayments((current) => current.filter((_, i) => i !== index))} className="btn-ghost text-red-600">حذف</button>}
+            </div>)}
+            <button type="button" onClick={() => setPayments((current) => [...current, { method: 'CARD', amount: '' }])} className="btn-secondary text-sm">+ افزودن روش پرداخت</button>
+          </div>
+          <div className="space-y-3 rounded-lg bg-gray-50 p-4">
+            <div className="flex items-center justify-between text-sm"><span>جمع فروش کالاها</span><b>{toman(subtotal - (Number(decorationFee) || 0))}</b></div>
+            <div><label className="label">هزینه خدمات تزئین (تومان)</label><input className="input" dir="ltr" type="number" min="0" value={decorationFee} onChange={(e) => setDecorationFee(e.target.value)} placeholder="0" /></div>
+            <div><label className="label">تخفیف (تومان)</label><input className="input" dir="ltr" type="number" min="0" value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder="0" /></div>
+            <div className="flex justify-between border-t pt-3"><span className="font-bold">مبلغ نهایی</span><b className="text-brand-700">{toman(total)}</b></div>
+            <div className="flex justify-between text-sm"><span>جمع پرداخت‌ها</span><b>{toman(paid)}</b></div>
+            {Math.round(difference) !== 0 && <p className="text-xs text-red-600">اختلاف پرداخت و فاکتور: {toman(Math.abs(difference))}</p>}
+          </div>
+        </section>
+
+        <div className="flex gap-2">
+          <button type="submit" disabled={loading || products.length === 0 || total <= 0 || Math.round(difference) !== 0} className="btn-primary px-8">{loading && <Spinner className="text-white" />} ثبت و نهایی‌کردن فاکتور</button>
+          <button type="button" onClick={() => router.push('/app/florist-sales')} className="btn-secondary">انصراف</button>
+        </div>
+      </form>
+    </div>
+  );
+}
