@@ -14,6 +14,7 @@ export class ApiRequestError extends Error {
     public error: ApiError,
   ) {
     super(error.message_fa || error.message || 'خطای ناشناخته');
+    this.name = 'ApiRequestError';
   }
 }
 
@@ -32,6 +33,7 @@ export const tokenStore = {
     if (refresh) localStorage.setItem('refresh_token', refresh);
   },
   clear() {
+    if (typeof window === 'undefined') return;
     localStorage.removeItem('access_token');
     localStorage.removeItem('refresh_token');
     localStorage.removeItem('current_user');
@@ -40,7 +42,13 @@ export const tokenStore = {
   get user() {
     if (typeof window === 'undefined') return null;
     const raw = localStorage.getItem('current_user');
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw);
+    } catch {
+      localStorage.removeItem('current_user');
+      return null;
+    }
   },
   set user(u: unknown) {
     localStorage.setItem('current_user', JSON.stringify(u));
@@ -48,38 +56,56 @@ export const tokenStore = {
   get features(): Record<string, string> {
     if (typeof window === 'undefined') return {};
     const raw = localStorage.getItem('current_features');
-    return raw ? JSON.parse(raw) : {};
+    if (!raw) return {};
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      localStorage.removeItem('current_features');
+      return {};
+    }
   },
   set features(f: Record<string, string>) {
     localStorage.setItem('current_features', JSON.stringify(f));
   },
 };
 
-// ---------- درخواست اصلی با retry پس از refresh ----------
+// ---------- درخواست اصلی با refresh هم‌زمان و امن ----------
 let refreshing: Promise<boolean> | null = null;
 
 async function tryRefresh(): Promise<boolean> {
   const rt = tokenStore.refresh;
   if (!rt) return false;
-  try {
-    const res = await fetch(`${API_URL}/auth/refresh`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken: rt }),
-    });
-    if (!res.ok) return false;
 
-    const json = await res.json();
-    // /auth/refresh returns tokens directly; login/register use a nested tokens object.
-    const payload = json?.data ?? json;
-    const tokens = payload?.tokens ?? payload;
-    if (!tokens?.accessToken || !tokens?.refreshToken) return false;
+  // خطای شبکه یا 5xx نباید کاربر را بی‌دلیل از حساب خارج کند.
+  const res = await fetch(`${API_URL}/auth/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken: rt }),
+  });
 
-    tokenStore.set(tokens.accessToken, tokens.refreshToken);
-    return true;
-  } catch {
+  if (res.status === 401 || (res.status >= 400 && res.status < 500)) {
     return false;
   }
+  if (!res.ok) {
+    throw new ApiRequestError(res.status, {
+      code: 'AUTH_REFRESH_UNAVAILABLE',
+      message_fa: 'در حال حاضر تمدید نشست ممکن نیست؛ لطفاً دوباره تلاش کنید',
+    });
+  }
+
+  const json = await res.json().catch(() => null);
+  const payload = json?.data ?? json;
+  const tokens = payload?.tokens ?? payload;
+  if (!tokens?.accessToken || !tokens?.refreshToken) {
+    throw new ApiRequestError(502, {
+      code: 'AUTH_REFRESH_INVALID_RESPONSE',
+      message_fa: 'پاسخ سرور برای تمدید نشست معتبر نیست',
+    });
+  }
+
+  tokenStore.set(tokens.accessToken, tokens.refreshToken);
+  return true;
 }
 
 export async function api<T = unknown>(
@@ -97,36 +123,52 @@ export async function api<T = unknown>(
 
   let res = await fetch(`${API_URL}${path}`, { ...init, headers });
 
-  // هر 401 احراز هویت باید یا با refresh اصلاح شود یا نشست محلی را پاک کند.
   if (res.status === 401 && auth) {
     let refreshed = false;
 
     if (tokenStore.refresh) {
       if (!refreshing) refreshing = tryRefresh();
       const currentRefresh = refreshing;
-      refreshed = await currentRefresh;
-      if (refreshing === currentRefresh) refreshing = null;
+      try {
+        refreshed = await currentRefresh;
+      } finally {
+        if (refreshing === currentRefresh) refreshing = null;
+      }
     }
 
-    if (refreshed) {
-      headers['Authorization'] = `Bearer ${tokenStore.access}`;
-      res = await fetch(`${API_URL}${path}`, { ...init, headers });
-    }
-
-    if (!refreshed || res.status === 401) {
+    if (!refreshed) {
       tokenStore.clear();
       if (typeof window !== 'undefined') window.location.href = '/auth/login';
-      throw new ApiRequestError(401, { code: 'AUTH_UNAUTHORIZED', message_fa: 'نشست منقضی شد' });
+      throw new ApiRequestError(401, {
+        code: 'AUTH_UNAUTHORIZED',
+        message_fa: 'نشست منقضی شده است؛ لطفاً دوباره وارد شوید',
+      });
+    }
+
+    headers['Authorization'] = `Bearer ${tokenStore.access}`;
+    res = await fetch(`${API_URL}${path}`, { ...init, headers });
+
+    if (res.status === 401) {
+      tokenStore.clear();
+      if (typeof window !== 'undefined') window.location.href = '/auth/login';
+      throw new ApiRequestError(401, {
+        code: 'AUTH_UNAUTHORIZED',
+        message_fa: 'نشست معتبر نیست؛ لطفاً دوباره وارد شوید',
+      });
     }
   }
 
   const json = await res.json().catch(() => null);
 
   if (!res.ok) {
-    throw new ApiRequestError(res.status, json?.error ?? { code: 'UNKNOWN', message_fa: 'خطای سرور' });
+    const error = json?.error ?? {
+      code: 'UNKNOWN',
+      message_fa: 'خطای سرور',
+    };
+    throw new ApiRequestError(res.status, error);
   }
 
-  // envelope: { success, data, message }
+  // پاسخ موفق بک‌اند: { success:true, data, message }
   return (json?.data ?? json) as T;
 }
 
