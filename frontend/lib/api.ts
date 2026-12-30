@@ -68,9 +68,13 @@ async function tryRefresh(): Promise<boolean> {
       body: JSON.stringify({ refreshToken: rt }),
     });
     if (!res.ok) return false;
+
     const json = await res.json();
-    const tokens = json?.data?.tokens;
-    if (!tokens?.accessToken) return false;
+    // /auth/refresh returns tokens directly; login/register use a nested tokens object.
+    const payload = json?.data ?? json;
+    const tokens = payload?.tokens ?? payload;
+    if (!tokens?.accessToken || !tokens?.refreshToken) return false;
+
     tokenStore.set(tokens.accessToken, tokens.refreshToken);
     return true;
   } catch {
@@ -107,7 +111,9 @@ export async function api<T = unknown>(
     if (refreshed) {
       headers['Authorization'] = `Bearer ${tokenStore.access}`;
       res = await fetch(`${API_URL}${path}`, { ...init, headers });
-    } else {
+    }
+
+    if (!refreshed || res.status === 401) {
       tokenStore.clear();
       if (typeof window !== 'undefined') window.location.href = '/auth/login';
       throw new ApiRequestError(401, { code: 'AUTH_UNAUTHORIZED', message_fa: 'نشست منقضی شد' });
