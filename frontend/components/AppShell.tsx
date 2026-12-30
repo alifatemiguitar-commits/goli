@@ -37,7 +37,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { label: 'ثبت ورودی گلدان و گل‌های آپارتمانی', icon: '🪴', disabled: true },
       { label: 'ثبت ورود پایه‌ها و باکس‌ها', icon: '🎁', disabled: true },
       { href: '/app/inventory', label: 'موجودی انبار', icon: '📦', feature: 'inventory.enabled' },
-      { href: '/app/sales/new', label: 'فروش', icon: '🛍️', feature: 'sales.enabled' },
+      { href: '/app/florist-sales', label: 'فروش', icon: '🛍️', feature: 'sales.enabled' },
       { label: 'سفارش‌ها و خدمات گل‌آرایی', icon: '💐', disabled: true },
       { href: '/app/card-readers', label: 'کارتخوان و کارت', icon: '💳', feature: 'cardreaders.enabled' },
       { href: '/app/customers', label: 'مشتریان', icon: '👥', feature: 'allcustomers.enabled' },
