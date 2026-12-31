@@ -93,8 +93,24 @@ export default function UsersSettingsPage() {
     setLoading(true);
     setError('');
     try {
-      const data = await api<any>(`/users?page=${page}&pageSize=20`);
-      setItems(data.items ?? []);
+      const [data, sellers] = await Promise.all([
+        api<any>(`/users?page=${page}&pageSize=20`),
+        // در حساب گلخانه، فروشندگان از فهرست کاربران عادی جدا نگهداری می‌شوند.
+        api<any[]>('/users/sellers').catch(() => []),
+      ]);
+      const sellerRows = (Array.isArray(sellers) ? sellers : []).map((seller) => ({
+        id: seller.id,
+        displayName: seller.fullName,
+        mobile: seller.mobile,
+        email: seller.email,
+        status: seller.status,
+        isOwner: false,
+        roles: ['فروشنده'],
+        isSeller: true,
+      }));
+      const regularRows = data.items ?? [];
+      const regularIds = new Set(regularRows.map((user: any) => user.id));
+      setItems([...regularRows, ...sellerRows.filter((seller) => !regularIds.has(seller.id))]);
       setMeta(data.meta ?? { page, totalPages: 1 });
     } catch (e) {
       setError(e instanceof ApiRequestError ? e.message : 'خطا در بارگذاری کاربران');
