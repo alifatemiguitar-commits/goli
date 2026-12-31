@@ -41,6 +41,45 @@ type OrderItem = {
   unit: { name: string; symbol: string };
 };
 
+type OrderCostSummary = {
+  order: {
+    id: string;
+    order_no: string;
+    title: string;
+    customer_name: string;
+    scheduled_at: string;
+    status: OrderStatus;
+    total_amount: number;
+    received_amount: number;
+    remaining_amount: number;
+  };
+  lines: Array<{
+    item_id: string;
+    product_name: string;
+    quantity: number;
+    unit: string;
+    base_quantity: number;
+    description?: string | null;
+    consumed: boolean;
+    total_cost: number;
+    allocations: Array<{
+      batch_id: string;
+      batch_received_at: string;
+      quantity_base: number;
+      unit_cost: number;
+      total_cost: number;
+    }>;
+  }>;
+  totals: {
+    material_cost: number;
+    revenue: number | null;
+    gross_profit_before_overheads: number | null;
+    accounting_material_cost: number | null;
+    is_delivered: boolean;
+  };
+  note: string;
+};
+
 type Order = {
   id: string;
   order_no: string;
@@ -123,6 +162,9 @@ export default function FloristOrdersPage() {
   const [paymentTargetId, setPaymentTargetId] = useState('');
   const [paymentSaving, setPaymentSaving] = useState(false);
   const [paymentKey, setPaymentKey] = useState('');
+  const [costSummaryOrderId, setCostSummaryOrderId] = useState('');
+  const [costSummaryByOrder, setCostSummaryByOrder] = useState<Record<string, OrderCostSummary>>({});
+  const [costSummaryLoadingId, setCostSummaryLoadingId] = useState('');
   const [paymentForm, setPaymentForm] = useState({
     amount: '',
     payment_method: 'CASH' as 'CASH' | 'CARD',
@@ -329,6 +371,28 @@ export default function FloristOrdersPage() {
     }
   }
 
+  async function toggleCostSummary(order: Order) {
+    if (costSummaryOrderId === order.id) {
+      setCostSummaryOrderId('');
+      return;
+    }
+    setCostSummaryOrderId(order.id);
+    if (costSummaryByOrder[order.id]) return;
+    setCostSummaryLoadingId(order.id);
+    setError('');
+    try {
+      const summary = await api<OrderCostSummary>(
+        '/little-store/orders/' + order.id + '/cost-summary',
+      );
+      setCostSummaryByOrder((current) => ({ ...current, [order.id]: summary }));
+    } catch (e) {
+      setCostSummaryOrderId('');
+      setError(e instanceof ApiRequestError ? e.message : 'دریافت گزارش بهای سفارش انجام نشد.');
+    } finally {
+      setCostSummaryLoadingId('');
+    }
+  }
+
   function openPaymentForm(order: Order) {
     const remaining = Math.max(0, Number(order.total_amount) - Number(order.received_amount || 0));
     setPaymentTargetId(order.id);
@@ -457,11 +521,44 @@ export default function FloristOrdersPage() {
                           {order.status !== 'DELIVERED' && order.status !== 'CANCELED' && <select aria-label="تغییر وضعیت سفارش" className="input-base max-w-44 text-xs" value={order.status} onChange={(e) => void changeStatus(order, e.target.value as OrderStatus)}>
                             <option value="REGISTERED" disabled={order.status !== 'REGISTERED'}>ثبت‌شده</option><option value="IN_PROGRESS" disabled={order.status !== 'REGISTERED' && order.status !== 'IN_PROGRESS'}>در حال آماده‌سازی</option><option value="READY" disabled={order.status !== 'IN_PROGRESS' && order.status !== 'READY'}>آماده تحویل</option><option value="DELIVERED" disabled={order.status !== 'READY'}>تحویل‌شده (پس از آماده‌شدن)</option><option value="CANCELED">لغوشده</option>
                           </select>}
+                          <button type="button" className="btn-secondary text-xs" onClick={() => void toggleCostSummary(order)}>{costSummaryOrderId === order.id ? 'بستن گزارش هزینه' : 'گزارش هزینه و مصرف'}</button>
                           {order.status === 'REGISTERED' || order.status === 'IN_PROGRESS' ? <button type="button" className="btn-secondary text-xs" onClick={() => openItemForm(order)}>افزودن اقلام</button> : null}
                           {remaining > 0 && order.status !== 'DELIVERED' && order.status !== 'CANCELED' && <button type="button" className="btn-secondary text-xs" onClick={() => openPaymentForm(order)}>ثبت دریافت وجه</button>}
                         </div>
                       </td>
                     </tr>
+                    {costSummaryOrderId === order.id && <tr>
+                      <td colSpan={8} className="bg-emerald-50/50 p-4">
+                        {costSummaryLoadingId === order.id ? <div className="py-4 text-center text-sm text-gray-600">در حال محاسبه گزارش هزینه...</div> : costSummaryByOrder[order.id] ? (() => {
+                          const report = costSummaryByOrder[order.id];
+                          return <div className="space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <h3 className="font-bold text-gray-900">گزارش مواد مصرفی و بهای سفارش {order.order_no}</h3>
+                              <span className="text-xs text-gray-500">مبنای محاسبه: خروج واقعی انبار به روش FIFO</span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+                              <div className="rounded-lg bg-white p-3"><div className="text-xs text-gray-500">هزینه مواد</div><div className="mt-1 font-bold">{toman(report.totals.material_cost)}</div></div>
+                              <div className="rounded-lg bg-white p-3"><div className="text-xs text-gray-500">درآمد ثبت‌شده</div><div className="mt-1 font-bold">{report.totals.revenue === null ? 'پس از تحویل' : toman(report.totals.revenue)}</div></div>
+                              <div className="rounded-lg bg-white p-3"><div className="text-xs text-gray-500">سود ناخالص قبل از هزینه‌های جانبی</div><div className="mt-1 font-bold">{report.totals.gross_profit_before_overheads === null ? 'پس از تحویل محاسبه می‌شود' : toman(report.totals.gross_profit_before_overheads)}</div></div>
+                              <div className="rounded-lg bg-white p-3"><div className="text-xs text-gray-500">مانده دریافتی مشتری</div><div className="mt-1 font-bold">{toman(report.order.remaining_amount)}</div></div>
+                            </div>
+                            <div className="overflow-x-auto rounded-lg bg-white">
+                              <table className="table-base min-w-[700px]">
+                                <thead><tr><th>ماده مصرفی</th><th>مقدار</th><th>وضعیت مصرف</th><th>بهای FIFO</th><th>جزئیات بچ‌های انبار</th></tr></thead>
+                                <tbody>{report.lines.map((line) => <tr key={line.item_id}>
+                                  <td>{line.product_name}{line.description ? <div className="text-xs text-gray-500">{line.description}</div> : null}</td>
+                                  <td>{faNumber(line.quantity)} {line.unit}</td>
+                                  <td>{line.consumed ? 'مصرف و ثبت شده' : 'هنوز از انبار کسر نشده'}</td>
+                                  <td>{line.consumed ? toman(line.total_cost) : '—'}</td>
+                                  <td>{line.allocations.length ? line.allocations.map((allocation) => <div key={allocation.batch_id} className="text-xs">بچ {allocation.batch_id.slice(0, 8)} · {faNumber(allocation.quantity_base)} واحد پایه · {toman(allocation.total_cost)}</div>) : '—'}</td>
+                                </tr>)}</tbody>
+                              </table>
+                            </div>
+                            <p className="text-xs text-gray-500">{report.note}</p>
+                          </div>;
+                        })() : null}
+                      </td>
+                    </tr>}
                     {itemTargetId === order.id && <tr>
                       <td colSpan={8} className="bg-blue-50/60 p-3">
                         {products.length === 0 ? <div className="text-sm text-gray-600">ابتدا کالاها و واحد پایه آن‌ها را در بخش کالاهای فروشگاه تعریف کنید.</div> : (
