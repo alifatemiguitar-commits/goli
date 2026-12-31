@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/auth-and-store-types
+      - feature/florist-advanced-reports
       - staging
     paths:
       - "frontend/**"
