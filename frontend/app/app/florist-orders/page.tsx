@@ -13,6 +13,25 @@ type OrderPayment = {
   created_at: string;
 };
 
+type OrderProduct = {
+  id: string;
+  name: string;
+  is_active: boolean;
+  base_unit_id: string;
+  base_unit?: { id: string; name: string; symbol: string };
+};
+
+type OrderItem = {
+  id: string;
+  product_id: string;
+  unit_id: string;
+  quantity: string | number;
+  base_quantity: string | number;
+  description?: string | null;
+  product: { name: string };
+  unit: { name: string; symbol: string };
+};
+
 type Order = {
   id: string;
   order_no: string;
@@ -28,6 +47,7 @@ type Order = {
   deposit_amount: string | number;
   received_amount: string | number;
   payments?: OrderPayment[];
+  items?: OrderItem[];
   status: OrderStatus;
 };
 
@@ -69,6 +89,7 @@ function orderDate(value: string) {
 
 export default function FloristOrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
+  const [products, setProducts] = useState<OrderProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -85,6 +106,9 @@ export default function FloristOrdersPage() {
     vehicle_details: '',
     total_amount: '',
   });
+  const [itemTargetId, setItemTargetId] = useState('');
+  const [itemSaving, setItemSaving] = useState(false);
+  const [itemForm, setItemForm] = useState({ product_id: '', quantity: '1', description: '' });
   const [paymentTargetId, setPaymentTargetId] = useState('');
   const [paymentSaving, setPaymentSaving] = useState(false);
   const [paymentKey, setPaymentKey] = useState('');
@@ -99,8 +123,12 @@ export default function FloristOrdersPage() {
     setLoading(true);
     setError('');
     try {
-      const data = await api<Order[]>('/little-store/orders');
+      const [data, productData] = await Promise.all([
+        api<Order[]>('/little-store/orders'),
+        api<OrderProduct[]>('/little-store/products'),
+      ]);
       setOrders(data);
+      setProducts(productData.filter((product) => product.is_active && product.base_unit_id));
     } catch (e) {
       setError(e instanceof ApiRequestError ? e.message : 'خطا در دریافت سفارش‌ها');
     } finally {
@@ -192,6 +220,46 @@ export default function FloristOrdersPage() {
       setError(e instanceof ApiRequestError ? e.message : 'ثبت سفارش انجام نشد.');
     } finally {
       setSaving(false);
+    }
+  }
+
+  function openItemForm(order: Order) {
+    setItemTargetId(order.id);
+    setItemForm({
+      product_id: products[0]?.id || '',
+      quantity: '1',
+      description: '',
+    });
+  }
+
+  async function addOrderItem(event: React.FormEvent<HTMLFormElement>, order: Order) {
+    event.preventDefault();
+    const product = products.find((entry) => entry.id === itemForm.product_id);
+    const quantity = Number(itemForm.quantity);
+    if (!product || !Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(Number(quantity.toFixed(3)))) {
+      setError('کالا و مقدار معتبر را انتخاب کنید.');
+      return;
+    }
+    setItemSaving(true);
+    setError('');
+    setSuccess('');
+    try {
+      await api('/little-store/orders/' + order.id + '/items', {
+        method: 'POST',
+        body: JSON.stringify({
+          product_id: product.id,
+          unit_id: product.base_unit_id,
+          quantity,
+          description: itemForm.description.trim() || undefined,
+        }),
+      });
+      setSuccess('قلم مصرفی به سفارش ' + order.order_no + ' اضافه شد؛ موجودی انبار هنوز کسر نشده است.');
+      setItemTargetId('');
+      await load();
+    } catch (e) {
+      setError(e instanceof ApiRequestError ? e.message : 'افزودن قلم به سفارش انجام نشد.');
+    } finally {
+      setItemSaving(false);
     }
   }
 
@@ -302,7 +370,13 @@ export default function FloristOrdersPage() {
                       <td className="whitespace-nowrap">{orderDate(order.scheduled_at)}</td>
                       <td dir="ltr" className="font-mono text-xs">{order.order_no}</td>
                       <td>{order.customer_name}<div className="text-xs text-gray-500" dir="ltr">{order.customer_phone || '—'}</div></td>
-                      <td>{serviceTypes.find((x) => x.value === order.service_type)?.label || order.service_type}<div className="text-xs text-gray-500">{order.title}</div></td>
+                      <td>
+                        {serviceTypes.find((x) => x.value === order.service_type)?.label || order.service_type}
+                        <div className="text-xs text-gray-500">{order.title}</div>
+                        {order.items?.length ? <div className="mt-1 space-y-1 text-[11px] text-gray-600">
+                          {order.items.map((item) => <div key={item.id}>• {item.product.name}: {faNumber(Number(item.quantity))} {item.unit.symbol || item.unit.name}{item.description ? ' · ' + item.description : ''}</div>)}
+                        </div> : <div className="mt-1 text-[11px] text-gray-400">اقلام مصرفی ثبت نشده</div>}
+                      </td>
                       <td>{toman(Number(order.total_amount))}</td>
                       <td>
                         {toman(received)}
@@ -316,10 +390,29 @@ export default function FloristOrdersPage() {
                           {order.status !== 'DELIVERED' && order.status !== 'CANCELED' && <select aria-label="تغییر وضعیت سفارش" className="input-base max-w-44 text-xs" value={order.status} onChange={(e) => void changeStatus(order, e.target.value as OrderStatus)}>
                             <option value="REGISTERED">ثبت‌شده</option><option value="IN_PROGRESS">در حال آماده‌سازی</option><option value="READY">آماده تحویل</option><option value="DELIVERED">تحویل‌شده</option><option value="CANCELED">لغوشده</option>
                           </select>}
+                          {order.status === 'REGISTERED' || order.status === 'IN_PROGRESS' ? <button type="button" className="btn-secondary text-xs" onClick={() => openItemForm(order)}>افزودن اقلام</button> : null}
                           {remaining > 0 && order.status !== 'DELIVERED' && order.status !== 'CANCELED' && <button type="button" className="btn-secondary text-xs" onClick={() => openPaymentForm(order)}>ثبت دریافت وجه</button>}
                         </div>
                       </td>
                     </tr>
+                    {itemTargetId === order.id && <tr>
+                      <td colSpan={8} className="bg-blue-50/60 p-3">
+                        {products.length === 0 ? <div className="text-sm text-gray-600">ابتدا کالاها و واحد پایه آن‌ها را در بخش کالاهای فروشگاه تعریف کنید.</div> : (
+                          <form onSubmit={(event) => void addOrderItem(event, order)} className="grid grid-cols-1 gap-3 md:grid-cols-4">
+                            <label className="field-label">کالا یا ماده مصرفی<select required className="input-base mt-1" value={itemForm.product_id} onChange={(e) => setItemForm((v) => ({ ...v, product_id: e.target.value }))}>
+                              {products.map((product) => <option key={product.id} value={product.id}>{product.name} · {product.base_unit?.symbol || product.base_unit?.name || 'واحد پایه'}</option>)}
+                            </select></label>
+                            <label className="field-label">مقدار به واحد پایه<input required className="input-base mt-1" type="number" min="0.001" max="999999999" step="0.001" value={itemForm.quantity} onChange={(e) => setItemForm((v) => ({ ...v, quantity: e.target.value }))} /></label>
+                            <label className="field-label md:col-span-2">توضیح (اختیاری)<input className="input-base mt-1" maxLength={1000} value={itemForm.description} onChange={(e) => setItemForm((v) => ({ ...v, description: e.target.value }))} /></label>
+                            <div className="text-xs text-gray-600 md:col-span-4">مقدار با واحد پایه کالا ثبت می‌شود. این کار فقط نیاز مصرف سفارش را ثبت می‌کند و هنوز موجودی انبار را تغییر نمی‌دهد.</div>
+                            <div className="flex gap-2 md:col-span-4">
+                              <button type="submit" disabled={itemSaving || !itemForm.product_id} className="btn-primary disabled:opacity-50">{itemSaving ? 'در حال ثبت…' : 'ثبت قلم سفارش'}</button>
+                              <button type="button" disabled={itemSaving} className="btn-secondary" onClick={() => setItemTargetId('')}>انصراف</button>
+                            </div>
+                          </form>
+                        )}
+                      </td>
+                    </tr>}
                     {paymentTargetId === order.id && <tr>
                       <td colSpan={8} className="bg-gray-50 p-3">
                         <form onSubmit={(event) => void recordPayment(event, order)} className="grid grid-cols-1 gap-3 md:grid-cols-4">
