@@ -6,12 +6,8 @@ import { Alert, EmptyState, PageHeader, Spinner } from '@/components/ui';
 
 type PurchaseRow = { productId: string; quantity: string; unitPrice: string };
 
-const BASE_BOX_KEYWORDS = ['پایه', 'باکس', 'جعبه'];
-
 function isBaseOrBoxProduct(product: any) {
-  const categoryName = String(product.category?.name ?? '');
-  const productName = String(product.name ?? '');
-  return BASE_BOX_KEYWORDS.some((keyword) => categoryName.includes(keyword) || productName.includes(keyword));
+  return product.category?.name === 'پایه و باکس';
 }
 
 function todayLocal() {
