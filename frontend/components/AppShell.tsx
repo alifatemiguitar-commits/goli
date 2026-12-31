@@ -34,6 +34,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { href: '/app/dashboard', label: 'داشبورد', icon: '📊' },
       { label: 'تیکت‌های پشتیبانی', icon: '🎫', disabled: true },
       { href: '/app/florist-categories', label: 'دسته‌بندی کالاها', icon: '🗂️', feature: 'stockin.enabled' },
+      { href: '/app/florist-products', label: 'محصولات انبار گلفروشی', icon: '🪴', feature: 'stockin.enabled' },
       { href: '/app/florist-cut-flowers', label: 'ثبت ورود گل‌های شاخه‌بریده', icon: '🌹', feature: 'stockin.enabled' },
       { href: '/app/florist-potted-plants', label: 'ثبت ورودی گلدان و گل‌های آپارتمانی', icon: '🪴', feature: 'stockin.enabled' },
       { href: '/app/florist-bases-boxes', label: 'ثبت ورود پایه‌ها و باکس‌ها', icon: '🎁', feature: 'stockin.enabled' },
