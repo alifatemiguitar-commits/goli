@@ -175,6 +175,7 @@ export default function FloristOrdersPage() {
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
+    setCostSummaryByOrder({});
     try {
       const [data, productData] = await Promise.all([
         api<Order[]>('/little-store/orders'),
