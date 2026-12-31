@@ -64,7 +64,18 @@ export default function FloristCutFlowersPage() {
     if (!valid.length) { setError('حداقل یک گل با تعداد معتبر انتخاب کنید.'); return; }
     for (const row of valid) {
       const product = products.find((p) => p.id === row.productId);
-      if (!product?.base_unit_id || !(row.purchaseUnitId || product.base_unit_id)) { setError('واحد پایه یکی از کالاها مشخص نیست.'); return; }
+      const validPurchaseUnit = !!product?.base_unit_id && (
+        row.purchaseUnitId === product.base_unit_id ||
+        (product.purchaseConversions ?? []).some((conversion: any) =>
+          conversion.from_unit_id === row.purchaseUnitId &&
+          conversion.to_unit_id === product.base_unit_id &&
+          conversion.is_active && conversion.is_purchase_unit,
+        )
+      );
+      if (!validPurchaseUnit) {
+        setError('واحد خرید انتخاب‌شده برای یکی از گل‌ها معتبر نیست. واحد پایه یا یک تبدیل فعالِ مخصوص خرید را انتخاب کنید.');
+        return;
+      }
     }
 
     setSaving(true);
@@ -86,7 +97,7 @@ export default function FloristCutFlowersPage() {
           method: 'POST',
           body: JSON.stringify({
             product_id: row.productId,
-            purchase_unit_id: row.purchaseUnitId || product.base_unit_id,
+            purchase_unit_id: row.purchaseUnitId,
             purchase_quantity: Number(row.quantity),
             unit_purchase_price: String(Math.round(Number(row.unitPrice) || 0)),
             flower_quality_grade: row.grade,
