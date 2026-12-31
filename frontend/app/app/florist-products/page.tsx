@@ -43,7 +43,7 @@ export default function FloristProductsPage() {
         api<Unit[]>('/little-store/units'),
       ]);
       setProducts(productData);
-      setCategories(categoryData.filter((category) => category.is_active));
+      setCategories(categoryData.filter((category) => category.is_active && category.name !== 'خدمات'));
       setUnits(unitData.filter((unit) => unit.is_active));
       setError('');
     } catch (e) {
@@ -145,7 +145,7 @@ export default function FloristProductsPage() {
 
   return (
     <div>
-      <PageHeader title="محصولات انبار گلفروشی" subtitle="هر کالا باید به یکی از دسته‌بندی‌ها و یک واحد پایه متصل باشد." />
+      <PageHeader title="محصولات انبار گلفروشی" subtitle="هر کالای فیزیکی باید به یکی از دسته‌بندی‌ها و یک واحد پایه متصل باشد." />
       {error && <div className="mb-4"><Alert kind="error">{error}</Alert></div>}
       {success && <div className="mb-4"><Alert kind="success">{success}</Alert></div>}
 
