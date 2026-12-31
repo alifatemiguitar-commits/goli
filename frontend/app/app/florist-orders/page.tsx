@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
-import { api, ApiRequestError, toman } from '@/lib/api';
+import { api, ApiRequestError, faNumber, toman } from '@/lib/api';
 import { Alert, EmptyState, PageHeader, Spinner } from '@/components/ui';
 
 type OrderStatus = 'REGISTERED' | 'IN_PROGRESS' | 'READY' | 'DELIVERED' | 'CANCELED';
