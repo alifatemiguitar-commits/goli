@@ -1,10 +1,18 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { api, ApiRequestError, faDate, faNumber, toman } from '@/lib/api';
 import { Alert, EmptyState, PageHeader, Spinner } from '@/components/ui';
 
 type OrderStatus = 'REGISTERED' | 'IN_PROGRESS' | 'READY' | 'DELIVERED' | 'CANCELED';
+type OrderPayment = {
+  id: string;
+  amount: string | number;
+  payment_method: 'CASH' | 'CARD';
+  reference_no?: string | null;
+  created_at: string;
+};
+
 type Order = {
   id: string;
   order_no: string;
@@ -18,6 +26,8 @@ type Order = {
   vehicle_details?: string | null;
   total_amount: string | number;
   deposit_amount: string | number;
+  received_amount: string | number;
+  payments?: OrderPayment[];
   status: OrderStatus;
 };
 
@@ -74,7 +84,15 @@ export default function FloristOrdersPage() {
     delivery_address: '',
     vehicle_details: '',
     total_amount: '',
-    deposit_amount: '0',
+  });
+  const [paymentTargetId, setPaymentTargetId] = useState('');
+  const [paymentSaving, setPaymentSaving] = useState(false);
+  const [paymentKey, setPaymentKey] = useState('');
+  const [paymentForm, setPaymentForm] = useState({
+    amount: '',
+    payment_method: 'CASH' as 'CASH' | 'CARD',
+    reference_no: '',
+    description: '',
   });
 
   const load = useCallback(async () => {
@@ -129,7 +147,7 @@ export default function FloristOrdersPage() {
         return date >= tomorrowStart && date < dayAfterTomorrow;
       }).length,
       inProgress: active.filter((order) => order.status === 'IN_PROGRESS').length,
-      remaining: active.reduce((sum, order) => sum + Math.max(0, Number(order.total_amount) - Number(order.deposit_amount)), 0),
+      remaining: active.reduce((sum, order) => sum + Math.max(0, Number(order.total_amount) - Number(order.received_amount || 0)), 0),
     };
   }, [orders]);
 
@@ -143,9 +161,8 @@ export default function FloristOrdersPage() {
     setSuccess('');
     try {
       const total = Number(form.total_amount);
-      const deposit = Number(form.deposit_amount || 0);
-      if (!Number.isFinite(total) || total < 0 || !Number.isFinite(deposit) || deposit < 0 || deposit > total) {
-        setError('مبلغ کل و بیعانه را درست وارد کنید؛ بیعانه نباید از مبلغ کل بیشتر باشد.');
+      if (!Number.isFinite(total) || total < 0) {
+        setError('مبلغ کل سفارش را درست وارد کنید.');
         return;
       }
       const orderNo = `ORD-${Date.now()}`;
@@ -162,14 +179,13 @@ export default function FloristOrdersPage() {
           delivery_address: form.delivery_address.trim() || undefined,
           vehicle_details: form.service_type === 'WEDDING_CAR' ? form.vehicle_details.trim() || undefined : undefined,
           total_amount: total,
-          deposit_amount: deposit,
         }),
       });
       setSuccess('سفارش با موفقیت ثبت شد.');
       setForm((current) => ({
         ...current,
         customer_name: '', customer_phone: '', title: '', description: '',
-        delivery_address: '', vehicle_details: '', total_amount: '', deposit_amount: '0',
+        delivery_address: '', vehicle_details: '', total_amount: '',
       }));
       await load();
     } catch (e) {
@@ -177,6 +193,45 @@ export default function FloristOrdersPage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  function openPaymentForm(order: Order) {
+    const remaining = Math.max(0, Number(order.total_amount) - Number(order.received_amount || 0));
+    setPaymentTargetId(order.id);
+    setPaymentKey(crypto.randomUUID());
+    setPaymentForm({ amount: String(remaining), payment_method: 'CASH', reference_no: '', description: '' });
+  }
+
+  async function recordPayment(event: React.FormEvent<HTMLFormElement>, order: Order) {
+    event.preventDefault();
+    const amount = Number(paymentForm.amount);
+    const remaining = Math.max(0, Number(order.total_amount) - Number(order.received_amount || 0));
+    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > remaining) {
+      setError('مبلغ دریافتی باید مثبت و حداکثر برابر مانده سفارش باشد.');
+      return;
+    }
+    if (!paymentKey) { setError('شناسه ثبت پرداخت آماده نیست؛ فرم را ببندید و دوباره باز کنید.'); return; }
+    setPaymentSaving(true);
+    setError('');
+    setSuccess('');
+    try {
+      await api('/little-store/orders/' + order.id + '/payments', {
+        method: 'POST',
+        body: JSON.stringify({
+          amount,
+          payment_method: paymentForm.payment_method,
+          reference_no: paymentForm.reference_no.trim() || undefined,
+          description: paymentForm.description.trim() || undefined,
+          idempotency_key: paymentKey,
+        }),
+      });
+      setSuccess('دریافت وجه برای سفارش ' + order.order_no + ' ثبت و در حسابداری منظور شد.');
+      setPaymentTargetId('');
+      setPaymentKey('');
+      await load();
+    } catch (e) {
+      setError(e instanceof ApiRequestError ? e.message : 'ثبت دریافت وجه انجام نشد.');
+    } finally { setPaymentSaving(false); }
   }
 
   async function changeStatus(order: Order, status: OrderStatus) {
@@ -211,7 +266,7 @@ export default function FloristOrdersPage() {
           <label className="field-label">آدرس اجرا یا تحویل<input className="input-base mt-1" value={form.delivery_address} onChange={(e) => update('delivery_address', e.target.value)} /></label>
           {form.service_type === 'WEDDING_CAR' && <label className="field-label md:col-span-2">مشخصات خودرو<input className="input-base mt-1" placeholder="مدل، رنگ و توضیحات خودرو" value={form.vehicle_details} onChange={(e) => update('vehicle_details', e.target.value)} /></label>}
           <label className="field-label">مبلغ کل (تومان)<input className="input-base mt-1" type="number" min="0" step="1" required value={form.total_amount} onChange={(e) => update('total_amount', e.target.value)} /></label>
-          <label className="field-label">بیعانه ثبت‌شده (تومان)<input className="input-base mt-1" type="number" min="0" step="1" value={form.deposit_amount} onChange={(e) => update('deposit_amount', e.target.value)} /><span className="mt-1 block text-xs text-gray-500">فعلاً فقط در اطلاعات سفارش ثبت می‌شود و رسید حسابداری صادر نمی‌کند.</span></label>
+          <div className="rounded-lg bg-blue-50 p-3 text-sm text-blue-800 md:col-span-2">پس از ثبت سفارش، هر مبلغ دریافتی را از بخش «ثبت دریافت وجه» همان سفارش ثبت کنید تا رسید و سند حسابداری آن هم‌زمان ایجاد شود.</div>
           <label className="field-label md:col-span-2">توضیحات تکمیلی<textarea className="input-base mt-1 min-h-20" value={form.description} onChange={(e) => update('description', e.target.value)} /></label>
           <div className="md:col-span-2"><button type="submit" disabled={saving} className="btn-primary disabled:opacity-50">{saving ? 'در حال ثبت…' : 'ثبت سفارش'}</button></div>
         </form>
@@ -238,25 +293,50 @@ export default function FloristOrdersPage() {
           {loading ? <div className="flex justify-center py-12"><Spinner className="text-brand-600" /></div> : visibleOrders.length === 0 ? <EmptyState message="برای این بازه سفارشی ثبت نشده است." /> : (
             <table className="table-base min-w-[1050px]">
               <thead><tr><th>موعد سفارش</th><th>شماره</th><th>مشتری</th><th>نوع و شرح</th><th>مبلغ کل</th><th>بیعانه</th><th>مانده</th><th>وضعیت و اقدام</th></tr></thead>
-              <tbody>{visibleOrders.map((order) => (
-                <tr key={order.id}>
-                  <td className="whitespace-nowrap">{orderDate(order.scheduled_at)}</td>
-                  <td dir="ltr" className="font-mono text-xs">{order.order_no}</td>
-                  <td>{order.customer_name}<div className="text-xs text-gray-500" dir="ltr">{order.customer_phone || '—'}</div></td>
-                  <td>{serviceTypes.find((x) => x.value === order.service_type)?.label || order.service_type}<div className="text-xs text-gray-500">{order.title}</div></td>
-                  <td>{toman(Number(order.total_amount))}</td>
-                  <td>{toman(Number(order.deposit_amount))}</td>
-                  <td>{toman(Math.max(0, Number(order.total_amount) - Number(order.deposit_amount)))}</td>
-                  <td>
-                    <div className="flex flex-col items-start gap-2">
-                      <span className={`rounded-full px-2 py-1 text-xs ${statusStyles[order.status]}`}>{statusLabels[order.status]}</span>
-                      {order.status !== 'DELIVERED' && order.status !== 'CANCELED' && <select aria-label="تغییر وضعیت سفارش" className="input-base max-w-44 text-xs" value={order.status} onChange={(e) => void changeStatus(order, e.target.value as OrderStatus)}>
-                        <option value="REGISTERED">ثبت‌شده</option><option value="IN_PROGRESS">در حال آماده‌سازی</option><option value="READY">آماده تحویل</option><option value="DELIVERED">تحویل‌شده</option><option value="CANCELED">لغوشده</option>
-                      </select>}
-                    </div>
-                  </td>
-                </tr>
-              ))}</tbody>
+              <tbody>{visibleOrders.map((order) => {
+                const received = Number(order.received_amount || 0);
+                const remaining = Math.max(0, Number(order.total_amount) - received);
+                return (
+                  <Fragment key={order.id}>
+                    <tr>
+                      <td className="whitespace-nowrap">{orderDate(order.scheduled_at)}</td>
+                      <td dir="ltr" className="font-mono text-xs">{order.order_no}</td>
+                      <td>{order.customer_name}<div className="text-xs text-gray-500" dir="ltr">{order.customer_phone || '—'}</div></td>
+                      <td>{serviceTypes.find((x) => x.value === order.service_type)?.label || order.service_type}<div className="text-xs text-gray-500">{order.title}</div></td>
+                      <td>{toman(Number(order.total_amount))}</td>
+                      <td>
+                        {toman(received)}
+                        {Number(order.deposit_amount) > 0 && <div className="mt-1 text-[11px] text-amber-700">ثبت قدیمی بدون رسید: {toman(Number(order.deposit_amount))}</div>}
+                        {order.payments?.length ? <div className="mt-1 text-[11px] text-gray-500">{faNumber(order.payments.length)} پرداخت ثبت‌شده</div> : null}
+                      </td>
+                      <td>{toman(remaining)}</td>
+                      <td>
+                        <div className="flex flex-col items-start gap-2">
+                          <span className={'rounded-full px-2 py-1 text-xs ' + statusStyles[order.status]}>{statusLabels[order.status]}</span>
+                          {order.status !== 'DELIVERED' && order.status !== 'CANCELED' && <select aria-label="تغییر وضعیت سفارش" className="input-base max-w-44 text-xs" value={order.status} onChange={(e) => void changeStatus(order, e.target.value as OrderStatus)}>
+                            <option value="REGISTERED">ثبت‌شده</option><option value="IN_PROGRESS">در حال آماده‌سازی</option><option value="READY">آماده تحویل</option><option value="DELIVERED">تحویل‌شده</option><option value="CANCELED">لغوشده</option>
+                          </select>}
+                          {remaining > 0 && order.status !== 'DELIVERED' && order.status !== 'CANCELED' && <button type="button" className="btn-secondary text-xs" onClick={() => openPaymentForm(order)}>ثبت دریافت وجه</button>}
+                        </div>
+                      </td>
+                    </tr>
+                    {paymentTargetId === order.id && <tr>
+                      <td colSpan={8} className="bg-gray-50 p-3">
+                        <form onSubmit={(event) => void recordPayment(event, order)} className="grid grid-cols-1 gap-3 md:grid-cols-4">
+                          <label className="field-label">مبلغ دریافتی (تومان)<input className="input-base mt-1" type="number" min="1" max={remaining} step="1" required value={paymentForm.amount} onChange={(e) => setPaymentForm((v) => ({ ...v, amount: e.target.value }))} /></label>
+                          <label className="field-label">روش دریافت<select className="input-base mt-1" value={paymentForm.payment_method} onChange={(e) => setPaymentForm((v) => ({ ...v, payment_method: e.target.value as 'CASH' | 'CARD' }))}><option value="CASH">نقدی</option><option value="CARD">کارت‌خوان / کارت به کارت</option></select></label>
+                          <label className="field-label">شماره پیگیری (اختیاری)<input className="input-base mt-1" maxLength={100} value={paymentForm.reference_no} onChange={(e) => setPaymentForm((v) => ({ ...v, reference_no: e.target.value }))} /></label>
+                          <label className="field-label">توضیحات (اختیاری)<input className="input-base mt-1" maxLength={500} value={paymentForm.description} onChange={(e) => setPaymentForm((v) => ({ ...v, description: e.target.value }))} /></label>
+                          <div className="flex gap-2 md:col-span-4">
+                            <button type="submit" disabled={paymentSaving} className="btn-primary disabled:opacity-50">{paymentSaving ? 'در حال ثبت…' : 'ثبت دریافت و سند حسابداری'}</button>
+                            <button type="button" disabled={paymentSaving} className="btn-secondary" onClick={() => { setPaymentTargetId(''); setPaymentKey(''); }}>انصراف</button>
+                          </div>
+                        </form>
+                      </td>
+                    </tr>}
+                  </Fragment>
+                );
+              })}</tbody>
             </table>
           )}
         </div>
