@@ -111,6 +111,28 @@ export default function FloristOrdersPage() {
     });
   }, [orders, filter]);
 
+  const orderStats = useMemo(() => {
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const tomorrowStart = new Date(todayStart);
+    tomorrowStart.setDate(tomorrowStart.getDate() + 1);
+    const dayAfterTomorrow = new Date(tomorrowStart);
+    dayAfterTomorrow.setDate(dayAfterTomorrow.getDate() + 1);
+    const active = orders.filter((order) => order.status !== 'DELIVERED' && order.status !== 'CANCELED');
+    return {
+      today: active.filter((order) => {
+        const date = new Date(order.scheduled_at);
+        return date >= todayStart && date < tomorrowStart;
+      }).length,
+      tomorrow: active.filter((order) => {
+        const date = new Date(order.scheduled_at);
+        return date >= tomorrowStart && date < dayAfterTomorrow;
+      }).length,
+      inProgress: active.filter((order) => order.status === 'IN_PROGRESS').length,
+      remaining: active.reduce((sum, order) => sum + Math.max(0, Number(order.total_amount) - Number(order.deposit_amount)), 0),
+    };
+  }, [orders]);
+
   const update = (key: keyof typeof form, value: string) =>
     setForm((current) => ({ ...current, [key]: value }));
 
@@ -189,10 +211,17 @@ export default function FloristOrdersPage() {
           <label className="field-label">آدرس اجرا یا تحویل<input className="input-base mt-1" value={form.delivery_address} onChange={(e) => update('delivery_address', e.target.value)} /></label>
           {form.service_type === 'WEDDING_CAR' && <label className="field-label md:col-span-2">مشخصات خودرو<input className="input-base mt-1" placeholder="مدل، رنگ و توضیحات خودرو" value={form.vehicle_details} onChange={(e) => update('vehicle_details', e.target.value)} /></label>}
           <label className="field-label">مبلغ کل (تومان)<input className="input-base mt-1" type="number" min="0" step="1" required value={form.total_amount} onChange={(e) => update('total_amount', e.target.value)} /></label>
-          <label className="field-label">بیعانه دریافتی (تومان)<input className="input-base mt-1" type="number" min="0" step="1" value={form.deposit_amount} onChange={(e) => update('deposit_amount', e.target.value)} /></label>
+          <label className="field-label">بیعانه ثبت‌شده (تومان)<input className="input-base mt-1" type="number" min="0" step="1" value={form.deposit_amount} onChange={(e) => update('deposit_amount', e.target.value)} /><span className="mt-1 block text-xs text-gray-500">فعلاً فقط در اطلاعات سفارش ثبت می‌شود و رسید حسابداری صادر نمی‌کند.</span></label>
           <label className="field-label md:col-span-2">توضیحات تکمیلی<textarea className="input-base mt-1 min-h-20" value={form.description} onChange={(e) => update('description', e.target.value)} /></label>
           <div className="md:col-span-2"><button type="submit" disabled={saving} className="btn-primary disabled:opacity-50">{saving ? 'در حال ثبت…' : 'ثبت سفارش'}</button></div>
         </form>
+      </section>
+
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="card"><div className="text-sm text-gray-500">موعد امروز</div><div className="mt-1 text-2xl font-bold text-gray-900">{faNumber(orderStats.today)}</div></div>
+        <div className="card"><div className="text-sm text-gray-500">موعد فردا</div><div className="mt-1 text-2xl font-bold text-gray-900">{faNumber(orderStats.tomorrow)}</div></div>
+        <div className="card"><div className="text-sm text-gray-500">در حال آماده‌سازی</div><div className="mt-1 text-2xl font-bold text-gray-900">{faNumber(orderStats.inProgress)}</div></div>
+        <div className="card"><div className="text-sm text-gray-500">مانده سفارش‌های فعال</div><div className="mt-1 text-lg font-bold text-gray-900">{toman(orderStats.remaining)}</div></div>
       </section>
 
       <section className="space-y-3">
