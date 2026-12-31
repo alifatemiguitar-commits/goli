@@ -59,6 +59,7 @@ export default function FloristCutFlowersPage() {
     }
 
     setSaving(true);
+    let draftPurchaseId: string | null = null;
     try {
       const purchase = await api<any>('/little-store/purchases', {
         method: 'POST',
@@ -68,6 +69,7 @@ export default function FloristCutFlowersPage() {
           description: description || 'خرید گل شاخه‌بریده',
         }),
       });
+      draftPurchaseId = purchase.id;
 
       for (const row of valid) {
         const product = products.find((p) => p.id === row.productId);
@@ -89,7 +91,17 @@ export default function FloristCutFlowersPage() {
       setDescription('');
       await load();
     } catch (e) {
-      setError(e instanceof ApiRequestError ? e.message : 'ثبت خرید کامل نشد. اگر پیش‌نویس ایجاد شده باشد، آن را در فهرست خریدها می‌بینید.');
+      let cleanupMessage = '';
+      if (draftPurchaseId) {
+        try {
+          await api(`/little-store/purchases/${draftPurchaseId}/cancel`, { method: 'PATCH' });
+          cleanupMessage = ' پیش‌نویس ناقص نیز لغو شد.';
+        } catch {
+          cleanupMessage = ' لطفاً وضعیت خرید را در تاریخچه بررسی کنید؛ ممکن است ثبت نهایی انجام شده باشد.';
+        }
+      }
+      const reason = e instanceof ApiRequestError ? e.message : 'ثبت خرید کامل نشد.';
+      setError(`${reason}${cleanupMessage}`);
     } finally {
       setSaving(false);
     }
