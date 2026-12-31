@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/auth-and-store-types
+      - feature/greenhouse-tabs-access-control
       - staging
     paths:
       - "frontend/**"

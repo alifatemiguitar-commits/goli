@@ -45,8 +45,15 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { href: '/app/customers', label: 'مشتریان', icon: '👥', feature: 'allcustomers.enabled' },
       { label: 'حسابداری', icon: '🧮', disabled: true },
       { href: '/app/reports', label: 'گزارش', icon: '📈', feature: 'reports.basic' },
+    ],
+  },
+  {
+    group: 'مدیریت حساب گلخانه',
+    items: [
+      { label: 'سیستم', icon: '🖥️', disabled: true },
       { label: 'تنظیمات', icon: '⚙️', disabled: true },
-      { href: '/app/billing', label: 'اشتراک', icon: '⭐' },
+      { href: '/app/settings/users', label: 'کاربران و دسترسی', icon: '👥' },
+      { href: '/app/billing', label: 'اشتراک و پرداخت', icon: '⭐' },
     ],
   },
 ];
