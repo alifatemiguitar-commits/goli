@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
-import { api, ApiRequestError, faDate, faNumber, toman } from '@/lib/api';
+import { api, ApiRequestError, toman } from '@/lib/api';
 import { Alert, EmptyState, PageHeader, Spinner } from '@/components/ui';
 
 type OrderStatus = 'REGISTERED' | 'IN_PROGRESS' | 'READY' | 'DELIVERED' | 'CANCELED';
@@ -307,7 +307,7 @@ export default function FloristOrdersPage() {
                       <td>
                         {toman(received)}
                         {Number(order.deposit_amount) > 0 && <div className="mt-1 text-[11px] text-amber-700">ثبت قدیمی بدون رسید: {toman(Number(order.deposit_amount))}</div>}
-                        {order.payments?.length ? <div className="mt-1 text-[11px] text-gray-500">{faNumber(order.payments.length)} پرداخت ثبت‌شده</div> : null}
+                        {order.payments?.map((payment) => <div key={payment.id} className="mt-1 text-[11px] text-gray-500">{payment.payment_method === 'CARD' ? 'کارت' : 'نقدی'} · {toman(Number(payment.amount))} · {orderDate(payment.created_at)}</div>)}
                       </td>
                       <td>{toman(remaining)}</td>
                       <td>
