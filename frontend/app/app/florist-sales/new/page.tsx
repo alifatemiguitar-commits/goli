@@ -81,6 +81,7 @@ export default function NewFloristSalePage() {
     if (!validPayments.length) { setError('روش دریافت وجه را مشخص کنید.'); return; }
 
     setLoading(true);
+    let draftSaleId: string | null = null;
     try {
       const sale = await api<any>('/little-store/sales', {
         method: 'POST',
@@ -90,6 +91,7 @@ export default function NewFloristSalePage() {
           description: description || undefined,
         }),
       });
+      draftSaleId = sale.id;
 
       for (const row of validRows) {
         const product = products.find((p) => p.id === row.productId);
@@ -134,7 +136,17 @@ export default function NewFloristSalePage() {
       });
       router.replace('/app/florist-sales');
     } catch (e) {
-      setError(e instanceof ApiRequestError ? e.message : e instanceof Error ? e.message : 'ثبت فاکتور کامل نشد. اگر پیش‌نویس ساخته شده باشد، آن را در فهرست فروش می‌بینید.');
+      let cleanupMessage = '';
+      if (draftSaleId) {
+        try {
+          await api(`/little-store/sales/${draftSaleId}/cancel`, { method: 'PATCH' });
+          cleanupMessage = ' پیش‌نویس ناقص فاکتور نیز لغو شد.';
+        } catch {
+          cleanupMessage = ' وضعیت فاکتور را در فهرست فروش بررسی کنید؛ ممکن است ثبت نهایی انجام شده باشد.';
+        }
+      }
+      const reason = e instanceof ApiRequestError ? e.message : e instanceof Error ? e.message : 'ثبت فاکتور کامل نشد.';
+      setError(`${reason}${cleanupMessage}`);
     } finally {
       setLoading(false);
     }
