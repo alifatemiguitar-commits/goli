@@ -30,14 +30,20 @@ export default function NewFloristSalePage() {
       .catch((e) => setError(e instanceof ApiRequestError ? e.message : 'دریافت فهرست کالاها ناموفق بود'));
   }, []);
 
+  const getDisplayedUnitPrice = (row: SaleRow) => {
+    const product = products.find((p) => p.id === row.productId);
+    if (product?.pricing_method !== 'MANUAL') return Number(row.unitPrice) || 0;
+    const conversion = (conversions[row.productId] ?? []).find(
+      (item) => item.from_unit_id === row.unitId && item.to_unit_id === product.base_unit_id,
+    );
+    const factor = conversion ? Number(conversion.conversion_factor) : 1;
+    return (Number(product.manual_sale_price) || 0) * factor;
+  };
+
   const subtotal = useMemo(() => rows.reduce((sum, row) => {
     if (row.consumption) return sum;
-    const product = products.find((p) => p.id === row.productId);
-    const unitPrice = product?.pricing_method === 'MANUAL'
-      ? Number(product.manual_sale_price) || 0
-      : Number(row.unitPrice) || 0;
-    return sum + (Number(row.quantity) || 0) * unitPrice;
-  }, 0) + (Number(decorationFee) || 0), [rows, decorationFee, products]);
+    return sum + (Number(row.quantity) || 0) * getDisplayedUnitPrice(row);
+  }, 0) + (Number(decorationFee) || 0), [rows, decorationFee, products, conversions]);
   const total = subtotal;
 
   const updateRow = (index: number, patch: Partial<SaleRow>) =>
@@ -65,7 +71,11 @@ export default function NewFloristSalePage() {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError('');
-    const validRows = rows.filter((r) => r.productId && Number(r.quantity) > 0 && (r.consumption || Number(r.unitPrice) >= 0));
+    const validRows = rows.filter((r) => {
+      if (!r.productId || Number(r.quantity) <= 0) return false;
+      const product = products.find((p) => p.id === r.productId);
+      return r.consumption || product?.pricing_method === 'MANUAL' || Number(r.unitPrice) > 0;
+    });
     if (validRows.length === 0) { setError('حداقل یک قلم معتبر به فاکتور اضافه کنید.'); return; }
     const validPayments = payments.length === 1 ? payments : payments.filter((p) => Number(p.amount) > 0);
     if (!validPayments.length) { setError('روش دریافت وجه را مشخص کنید.'); return; }
@@ -177,7 +187,7 @@ export default function NewFloristSalePage() {
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={row.consumption} onChange={(e) => updateRow(index, { consumption: e.target.checked, unitId: product?.base_unit_id ?? row.unitId })} /> مصرف در تزئین (از انبار کم شود و جداگانه فروخته نشود)</label>
                 <div className="flex items-center gap-2">
                   {rows.length > 1 && <button type="button" onClick={() => setRows((current) => current.filter((_, i) => i !== index))} className="btn-ghost text-xs text-red-600">حذف</button>}
-                  <span className="text-xs text-gray-500">{toman(row.consumption ? 0 : (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0))}</span>
+                  <span className="text-xs text-gray-500">{toman(row.consumption ? 0 : (Number(row.quantity) || 0) * getDisplayedUnitPrice(row))}</span>
                 </div>
               </div>
             </div>;
