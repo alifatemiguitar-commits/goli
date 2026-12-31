@@ -125,7 +125,7 @@ export default function FloristCutFlowersPage() {
           <div className="text-sm text-gray-600">جمع خرید: <b className="text-gray-900">{toman(total)}</b></div>
           <button type="submit" disabled={saving || products.length === 0} className="btn-primary">{saving && <Spinner className="text-white" />} ثبت خرید و افزودن به انبار</button>
         </div>
-        <p className="text-xs text-gray-500">برای هر محموله، گل و رنگ، تعداد، قیمت خرید و درجه کیفیت را جدا ثبت کنید. نام فروشنده و تاریخ خرابی لازم نیست.</p>
+        <p className="text-xs text-gray-500">فقط کالاهای فعال با دسته‌بندی «گل شاخه‌بریده» نمایش داده می‌شوند. ابتدا کالاها را در بخش محصولات انبار گلفروشی به این دسته متصل کنید. نام فروشنده و تاریخ خرابی لازم نیست.</p>
       </form>
 
       <div className="card overflow-x-auto p-0">
