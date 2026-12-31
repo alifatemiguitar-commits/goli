@@ -1,0 +1,147 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { api, ApiRequestError, faDate, faNumber, toman } from '@/lib/api';
+import { Alert, EmptyState, PageHeader, Spinner } from '@/components/ui';
+
+type Grade = 'A' | 'B' | 'C' | 'D';
+type FlowerRow = { productId: string; quantity: string; unitPrice: string; grade: Grade };
+
+function todayLocal() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export default function FloristCutFlowersPage() {
+  const [products, setProducts] = useState<any[]>([]);
+  const [purchases, setPurchases] = useState<any[]>([]);
+  const [date, setDate] = useState(todayLocal());
+  const [description, setDescription] = useState('');
+  const [rows, setRows] = useState<FlowerRow[]>([{ productId: '', quantity: '1', unitPrice: '', grade: 'A' }]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [productData, purchaseData] = await Promise.all([
+        api<any[]>('/little-store/products'),
+        api<any[]>('/little-store/purchases'),
+      ]);
+      setProducts(productData.filter((p) => p.is_active));
+      setPurchases(purchaseData);
+    } catch (e) {
+      setError(e instanceof ApiRequestError ? e.message : 'دریافت اطلاعات ورود گل‌ها ناموفق بود');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const updateRow = (index: number, patch: Partial<FlowerRow>) =>
+    setRows((current) => current.map((row, i) => i === index ? { ...row, ...patch } : row));
+
+  const total = rows.reduce((sum, row) => sum + (Number(row.quantity) || 0) * (Number(row.unitPrice) || 0), 0);
+
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError('');
+    setSuccess('');
+    const valid = rows.filter((row) => row.productId && Number(row.quantity) > 0 && Number(row.unitPrice) >= 0);
+    if (!valid.length) { setError('حداقل یک گل با تعداد معتبر انتخاب کنید.'); return; }
+    for (const row of valid) {
+      const product = products.find((p) => p.id === row.productId);
+      if (!product?.base_unit_id) { setError('واحد پایه یکی از کالاها مشخص نیست.'); return; }
+    }
+
+    setSaving(true);
+    try {
+      const purchase = await api<any>('/little-store/purchases', {
+        method: 'POST',
+        body: JSON.stringify({
+          purchase_no: `FLOWER-${Date.now()}`,
+          purchase_date: date,
+          description: description || 'خرید گل شاخه‌بریده',
+        }),
+      });
+
+      for (const row of valid) {
+        const product = products.find((p) => p.id === row.productId);
+        await api(`/little-store/purchases/${purchase.id}/items`, {
+          method: 'POST',
+          body: JSON.stringify({
+            product_id: row.productId,
+            purchase_unit_id: product.base_unit_id,
+            purchase_quantity: Number(row.quantity),
+            unit_purchase_price: String(Math.round(Number(row.unitPrice) || 0)),
+            flower_quality_grade: row.grade,
+          }),
+        });
+      }
+
+      await api(`/little-store/purchases/${purchase.id}/post`, { method: 'POST' });
+      setSuccess('خرید گل ثبت شد و محموله‌های جداگانه به موجودی انبار اضافه شدند.');
+      setRows([{ productId: '', quantity: '1', unitPrice: '', grade: 'A' }]);
+      setDescription('');
+      await load();
+    } catch (e) {
+      setError(e instanceof ApiRequestError ? e.message : 'ثبت خرید کامل نشد. اگر پیش‌نویس ایجاد شده باشد، آن را در فهرست خریدها می‌بینید.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div>
+      <PageHeader title="ثبت ورود گل‌های شاخه‌بریده" subtitle="هر خرید به‌صورت محموله جداگانه در انبار ثبت می‌شود" />
+      {error && <div className="mb-4"><Alert kind="error">{error}</Alert></div>}
+      {success && <div className="mb-4"><Alert kind="success">{success}</Alert></div>}
+
+      <form onSubmit={save} className="card mb-6 space-y-4">
+        <h2 className="font-bold">ثبت خرید جدید</h2>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div><label className="label">تاریخ ورود / خرید</label><input className="input" type="date" dir="ltr" value={date} onChange={(e) => setDate(e.target.value)} required /></div>
+          <div><label className="label">توضیحات (اختیاری)</label><input className="input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="مثلاً خرید صبح بازار" /></div>
+        </div>
+
+        <div className="space-y-3">
+          {rows.map((row, index) => (
+            <div key={index} className="grid grid-cols-1 items-end gap-3 rounded-lg border border-gray-100 p-3 sm:grid-cols-12">
+              <div className="sm:col-span-4"><label className="label">نام گل و رنگ</label><select className="input" value={row.productId} onChange={(e) => updateRow(index, { productId: e.target.value })} required><option value="">انتخاب گل…</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
+              <div className="sm:col-span-2"><label className="label">تعداد شاخه</label><input className="input" dir="ltr" type="number" min="0.001" step="0.001" value={row.quantity} onChange={(e) => updateRow(index, { quantity: e.target.value })} required /></div>
+              <div className="sm:col-span-2"><label className="label">قیمت خرید هر شاخه (تومان)</label><input className="input" dir="ltr" type="number" min="0" step="1" value={row.unitPrice} onChange={(e) => updateRow(index, { unitPrice: e.target.value })} required /></div>
+              <div className="sm:col-span-2"><label className="label">درجه کیفیت</label><select className="input" value={row.grade} onChange={(e) => updateRow(index, { grade: e.target.value as Grade })}><option value="A">Grade A</option><option value="B">Grade B</option><option value="C">Grade C</option><option value="D">Grade D</option></select></div>
+              <div className="sm:col-span-2"><button type="button" disabled={rows.length === 1} onClick={() => setRows((current) => current.filter((_, i) => i !== index))} className="btn-ghost w-full text-red-600">حذف قلم</button></div>
+            </div>
+          ))}
+          <button type="button" onClick={() => setRows((current) => [...current, { productId: '', quantity: '1', unitPrice: '', grade: 'A' }])} className="btn-secondary text-sm">+ افزودن گل / محموله</button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
+          <div className="text-sm text-gray-600">جمع خرید: <b className="text-gray-900">{toman(total)}</b></div>
+          <button type="submit" disabled={saving || products.length === 0} className="btn-primary">{saving && <Spinner className="text-white" />} ثبت خرید و افزودن به انبار</button>
+        </div>
+        <p className="text-xs text-gray-500">برای هر محموله، گل و رنگ، تعداد، قیمت خرید و درجه کیفیت را جدا ثبت کنید. نام فروشنده و تاریخ خرابی لازم نیست.</p>
+      </form>
+
+      <div className="card overflow-x-auto p-0">
+        <div className="p-4 font-bold">خریدهای ثبت‌شده</div>
+        {loading ? <div className="flex justify-center py-10"><Spinner className="text-brand-600" /></div> : purchases.length === 0 ? <EmptyState message="هنوز خریدی ثبت نشده است" /> : (
+          <table className="table-base">
+            <thead><tr><th>تاریخ</th><th>شماره خرید</th><th>اقلام و کیفیت</th><th>جمع خرید</th><th>وضعیت</th></tr></thead>
+            <tbody>{purchases.map((purchase) => <tr key={purchase.id}>
+              <td>{faDate(purchase.purchase_date)}</td>
+              <td dir="ltr" className="font-mono text-xs">{purchase.purchase_no}</td>
+              <td className="text-xs">{(purchase.items ?? []).map((item: any) => `${item.product?.name ?? 'گل'} — ${item.flower_quality_grade ? `Grade ${item.flower_quality_grade}` : 'بدون درجه'} — ${faNumber(item.purchase_quantity)}`).join('، ') || '—'}</td>
+              <td>{toman(Number(purchase.total_cost ?? 0))}</td>
+              <td>{purchase.status === 'POSTED' ? 'ثبت نهایی' : purchase.status === 'CANCELED' ? 'لغوشده' : 'پیش‌نویس'}</td>
+            </tr>)}</tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
