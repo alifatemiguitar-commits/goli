@@ -6,6 +6,14 @@ import { Alert, EmptyState, PageHeader, Spinner } from '@/components/ui';
 
 type PurchaseRow = { productId: string; quantity: string; unitPrice: string };
 
+const BASE_BOX_KEYWORDS = ['پایه', 'باکس', 'جعبه'];
+
+function isBaseOrBoxProduct(product: any) {
+  const categoryName = String(product.category?.name ?? '');
+  const productName = String(product.name ?? '');
+  return BASE_BOX_KEYWORDS.some((keyword) => categoryName.includes(keyword) || productName.includes(keyword));
+}
+
 function todayLocal() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -14,6 +22,7 @@ function todayLocal() {
 export default function FloristBasesBoxesPage() {
   const [products, setProducts] = useState<any[]>([]);
   const [purchases, setPurchases] = useState<any[]>([]);
+  const eligibleProducts = products.filter(isBaseOrBoxProduct);
   const [date, setDate] = useState(todayLocal());
   const [description, setDescription] = useState('');
   const [rows, setRows] = useState<PurchaseRow[]>([{ productId: '', quantity: '1', unitPrice: '' }]);
@@ -127,7 +136,7 @@ export default function FloristBasesBoxesPage() {
                 <label className="label">نام پایه / باکس</label>
                 <select className="input" value={row.productId} onChange={(e) => updateRow(index, { productId: e.target.value })} required>
                   <option value="">انتخاب کالا…</option>
-                  {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  {eligibleProducts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
               </div>
               <div className="sm:col-span-2">
@@ -148,11 +157,12 @@ export default function FloristBasesBoxesPage() {
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
           <div className="text-sm text-gray-600">جمع خرید: <b className="text-gray-900">{toman(total)}</b></div>
-          <button type="submit" disabled={saving || products.length === 0} className="btn-primary">
+          <button type="submit" disabled={saving || eligibleProducts.length === 0} className="btn-primary">
             {saving && <Spinner className="text-white" />} ثبت خرید و افزودن به انبار
           </button>
         </div>
-        <p className="text-xs text-gray-500">کالاهای فعال در فهرست انتخاب نمایش داده می‌شوند. برای ثبت پایه یا باکس جدید، ابتدا آن را در بخش محصولات تعریف کنید.</p>
+        <p className="text-xs text-gray-500">فقط کالاهایی نمایش داده می‌شوند که نام کالا یا دسته‌بندی آن شامل «پایه»، «باکس» یا «جعبه» باشد. برای نمایش کالای جدید، نام یا دسته‌بندی آن را در بخش محصولات مشخص کنید.</p>
+        {products.length > 0 && eligibleProducts.length === 0 && <Alert kind="info">کالایی با نام یا دسته‌بندی مرتبط با پایه و باکس پیدا نشد. نام یا دسته‌بندی کالاها را در بخش محصولات بررسی کنید.</Alert>}
       </form>
 
       <div className="card overflow-x-auto p-0">
