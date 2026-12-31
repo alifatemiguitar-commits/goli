@@ -40,7 +40,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { href: '/app/florist-bases-boxes', label: 'ثبت ورود پایه‌ها و باکس‌ها', icon: '🎁', feature: 'stockin.enabled' },
       { href: '/app/inventory', label: 'موجودی انبار', icon: '📦', feature: 'inventory.enabled' },
       { href: '/app/florist-sales', label: 'فروش', icon: '🛍️', feature: 'sales.enabled' },
-      { label: 'سفارش‌ها و خدمات گل‌آرایی', icon: '💐', disabled: true },
+      { href: '/app/florist-orders', label: 'سفارش‌ها و خدمات گل‌آرایی', icon: '💐', feature: 'sales.enabled' },
       { href: '/app/card-readers', label: 'کارتخوان و کارت', icon: '💳', feature: 'cardreaders.enabled' },
       { href: '/app/customers', label: 'مشتریان', icon: '👥', feature: 'allcustomers.enabled' },
       { label: 'حسابداری', icon: '🧮', disabled: true },
