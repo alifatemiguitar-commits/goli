@@ -80,6 +80,24 @@ type OrderCostSummary = {
   note: string;
 };
 
+type OrderProfitSummary = {
+  filters: { from: string; to: string; group_by: 'day' | 'month' };
+  totals: {
+    revenue: number;
+    material_cost: number;
+    gross_profit_before_overheads: number;
+    delivered_orders: number;
+  };
+  series: Array<{
+    period: string;
+    revenue: number;
+    material_cost: number;
+    gross_profit_before_overheads: number;
+    delivered_orders: number;
+  }>;
+  note: string;
+};
+
 type Order = {
   id: string;
   order_no: string;
@@ -162,6 +180,15 @@ export default function FloristOrdersPage() {
   const [paymentTargetId, setPaymentTargetId] = useState('');
   const [paymentSaving, setPaymentSaving] = useState(false);
   const [paymentKey, setPaymentKey] = useState('');
+  const [profitFrom, setProfitFrom] = useState(() => {
+    const date = new Date();
+    date.setDate(date.getDate() - 29);
+    return date.toISOString().slice(0, 10);
+  });
+  const [profitTo, setProfitTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [profitGroupBy, setProfitGroupBy] = useState<'day' | 'month'>('day');
+  const [profitReport, setProfitReport] = useState<OrderProfitSummary | null>(null);
+  const [profitLoading, setProfitLoading] = useState(false);
   const [costSummaryOrderId, setCostSummaryOrderId] = useState('');
   const [costSummaryByOrder, setCostSummaryByOrder] = useState<Record<string, OrderCostSummary>>({});
   const [costSummaryLoadingId, setCostSummaryLoadingId] = useState('');
@@ -372,6 +399,26 @@ export default function FloristOrdersPage() {
     }
   }
 
+  async function loadProfitSummary() {
+    setProfitLoading(true);
+    setError('');
+    try {
+      const query = new URLSearchParams({
+        from: profitFrom,
+        to: profitTo,
+        groupBy: profitGroupBy,
+      });
+      const report = await api<OrderProfitSummary>(
+        '/little-store/orders/profit-summary?' + query.toString(),
+      );
+      setProfitReport(report);
+    } catch (e) {
+      setError(e instanceof ApiRequestError ? e.message : 'دریافت گزارش سود سفارش‌ها انجام نشد.');
+    } finally {
+      setProfitLoading(false);
+    }
+  }
+
   async function toggleCostSummary(order: Order) {
     if (costSummaryOrderId === order.id) {
       setCostSummaryOrderId('');
@@ -477,6 +524,40 @@ export default function FloristOrdersPage() {
         <div className="card"><div className="text-sm text-gray-500">موعد فردا</div><div className="mt-1 text-2xl font-bold text-gray-900">{faNumber(orderStats.tomorrow)}</div></div>
         <div className="card"><div className="text-sm text-gray-500">در حال آماده‌سازی</div><div className="mt-1 text-2xl font-bold text-gray-900">{faNumber(orderStats.inProgress)}</div></div>
         <div className="card"><div className="text-sm text-gray-500">مانده سفارش‌های فعال</div><div className="mt-1 text-lg font-bold text-gray-900">{toman(orderStats.remaining)}</div></div>
+      </section>
+
+      <section className="card space-y-4">
+        <div>
+          <h2 className="text-lg font-bold text-gray-900">گزارش سود سفارش‌ها</h2>
+          <p className="mt-1 text-xs text-gray-500">درآمد و بهای مواد بر اساس زمان ثبت سند تحویل سفارش محاسبه می‌شود.</p>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="field-label">از تاریخ<input type="date" className="input-base mt-1" value={profitFrom} max={profitTo} onChange={(e) => setProfitFrom(e.target.value)} /></label>
+          <label className="field-label">تا تاریخ<input type="date" className="input-base mt-1" value={profitTo} min={profitFrom} onChange={(e) => setProfitTo(e.target.value)} /></label>
+          <label className="field-label">نوع گزارش<select className="input-base mt-1" value={profitGroupBy} onChange={(e) => setProfitGroupBy(e.target.value as 'day' | 'month')}><option value="day">روزانه</option><option value="month">ماهانه</option></select></label>
+          <div className="flex items-end"><button type="button" className="btn-primary w-full disabled:opacity-50" disabled={profitLoading || !profitFrom || !profitTo || profitFrom > profitTo} onClick={() => void loadProfitSummary()}>{profitLoading ? 'در حال تهیه گزارش…' : 'نمایش گزارش'}</button></div>
+        </div>
+        {profitReport && <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="rounded-lg bg-gray-50 p-3"><div className="text-xs text-gray-500">درآمد سفارش‌های تحویل‌شده</div><div className="mt-1 font-bold">{toman(profitReport.totals.revenue)}</div></div>
+            <div className="rounded-lg bg-gray-50 p-3"><div className="text-xs text-gray-500">بهای مواد مصرفی FIFO</div><div className="mt-1 font-bold">{toman(profitReport.totals.material_cost)}</div></div>
+            <div className="rounded-lg bg-gray-50 p-3"><div className="text-xs text-gray-500">سود ناخالص پیش از هزینه‌های جانبی</div><div className="mt-1 font-bold">{toman(profitReport.totals.gross_profit_before_overheads)}</div></div>
+            <div className="rounded-lg bg-gray-50 p-3"><div className="text-xs text-gray-500">تعداد سفارش تحویل‌شده</div><div className="mt-1 font-bold">{faNumber(profitReport.totals.delivered_orders)}</div></div>
+          </div>
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="table-base min-w-[650px]">
+              <thead><tr><th>{profitGroupBy === 'day' ? 'روز' : 'ماه'}</th><th>تعداد سفارش</th><th>درآمد</th><th>هزینه مواد</th><th>سود ناخالص</th></tr></thead>
+              <tbody>{profitReport.series.map((row) => <tr key={row.period}>
+                <td>{new Date(row.period + (profitGroupBy === 'month' ? '-01' : '') + 'T12:00:00').toLocaleDateString('fa-IR', profitGroupBy === 'month' ? { year: 'numeric', month: 'long' } : { year: 'numeric', month: '2-digit', day: '2-digit' })}</td>
+                <td>{faNumber(row.delivered_orders)}</td>
+                <td>{toman(row.revenue)}</td>
+                <td>{toman(row.material_cost)}</td>
+                <td className="font-semibold">{toman(row.gross_profit_before_overheads)}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+          <p className="text-xs text-gray-500">{profitReport.note}</p>
+        </>}
       </section>
 
       <section className="space-y-3">
