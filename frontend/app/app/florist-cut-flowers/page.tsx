@@ -31,7 +31,7 @@ export default function FloristCutFlowersPage() {
         api<any[]>('/little-store/products'),
         api<any[]>('/little-store/purchases'),
       ]);
-      setProducts(productData.filter((p) => p.is_active));
+      setProducts(productData.filter((p) => p.is_active && p.category?.name === 'گل شاخه‌بریده'));
       setPurchases(purchaseData);
     } catch (e) {
       setError(e instanceof ApiRequestError ? e.message : 'دریافت اطلاعات ورود گل‌ها ناموفق بود');
