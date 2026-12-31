@@ -303,6 +303,7 @@ export default function FloristOrdersPage() {
   }
 
   async function changeStatus(order: Order, status: OrderStatus) {
+    if (status === 'DELIVERED' && !window.confirm('با ثبت تحویل، مواد مصرفی سفارش به روش FIFO از انبار کسر و درآمد و بهای مصرف ثبت می‌شود. ادامه می‌دهید؟')) return;
     setError('');
     setSuccess('');
     try {
@@ -388,7 +389,7 @@ export default function FloristOrdersPage() {
                         <div className="flex flex-col items-start gap-2">
                           <span className={'rounded-full px-2 py-1 text-xs ' + statusStyles[order.status]}>{statusLabels[order.status]}</span>
                           {order.status !== 'DELIVERED' && order.status !== 'CANCELED' && <select aria-label="تغییر وضعیت سفارش" className="input-base max-w-44 text-xs" value={order.status} onChange={(e) => void changeStatus(order, e.target.value as OrderStatus)}>
-                            <option value="REGISTERED">ثبت‌شده</option><option value="IN_PROGRESS">در حال آماده‌سازی</option><option value="READY">آماده تحویل</option><option value="DELIVERED">تحویل‌شده</option><option value="CANCELED">لغوشده</option>
+                            <option value="REGISTERED">ثبت‌شده</option><option value="IN_PROGRESS">در حال آماده‌سازی</option><option value="READY">آماده تحویل</option><option value="DELIVERED" disabled={order.status !== 'READY'}>تحویل‌شده (پس از آماده‌شدن)</option><option value="CANCELED">لغوشده</option>
                           </select>}
                           {order.status === 'REGISTERED' || order.status === 'IN_PROGRESS' ? <button type="button" className="btn-secondary text-xs" onClick={() => openItemForm(order)}>افزودن اقلام</button> : null}
                           {remaining > 0 && order.status !== 'DELIVERED' && order.status !== 'CANCELED' && <button type="button" className="btn-secondary text-xs" onClick={() => openPaymentForm(order)}>ثبت دریافت وجه</button>}
