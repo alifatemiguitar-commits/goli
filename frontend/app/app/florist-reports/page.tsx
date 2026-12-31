@@ -143,7 +143,7 @@ export default function FloristReportsPage() {
       bucket.orders += row.revenue;
       bucket.cost += row.material_cost;
     }
-    return [...buckets.values()].sort((a, b) => a.key.localeCompare(b.key));
+    return Array.from(buckets.values()).sort((a, b) => a.key.localeCompare(b.key));
   }, [sales, profit, period]);
 
   const insights = useMemo(() => {
