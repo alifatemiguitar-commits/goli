@@ -93,12 +93,17 @@ export default function UsersSettingsPage() {
     setLoading(true);
     setError('');
     try {
-      const [data, sellers] = await Promise.all([
+      const [data, sellers, representatives] = await Promise.all([
         api<any>(`/users?page=${page}&pageSize=20`),
-        // در حساب گلخانه، فروشندگان از فهرست کاربران عادی جدا نگهداری می‌شوند.
+        // حساب‌های فروشنده و نماینده فروش در مسیرهای جداگانه مدیریت می‌شوند.
         api<any[]>('/users/sellers').catch(() => []),
+        api<any[]>('/sales-representatives').catch(() => []),
       ]);
-      const sellerRows = (Array.isArray(sellers) ? sellers : []).map((seller) => ({
+      const sellerAccounts = [
+        ...(Array.isArray(sellers) ? sellers : []),
+        ...(Array.isArray(representatives) ? representatives : []),
+      ];
+      const sellerRows = sellerAccounts.map((seller) => ({
         id: seller.id,
         displayName: seller.fullName,
         mobile: seller.mobile,
