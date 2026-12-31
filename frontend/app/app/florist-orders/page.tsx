@@ -63,7 +63,7 @@ export default function FloristOrdersPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [filter, setFilter] = useState<'UPCOMING' | 'TODAY' | 'ALL'>('UPCOMING');
+  const [filter, setFilter] = useState<'UPCOMING' | 'TODAY' | 'TOMORROW' | 'ALL'>('UPCOMING');
   const [form, setForm] = useState({
     customer_name: '',
     customer_phone: '',
@@ -101,6 +101,12 @@ export default function FloristOrdersPage() {
       if (filter === 'ALL') return true;
       const date = new Date(order.scheduled_at);
       if (filter === 'TODAY') return date >= start && date < end;
+      if (filter === 'TOMORROW') {
+        const tomorrowStart = new Date(end);
+        const tomorrowEnd = new Date(tomorrowStart);
+        tomorrowEnd.setDate(tomorrowEnd.getDate() + 1);
+        return date >= tomorrowStart && date < tomorrowEnd;
+      }
       return date >= start && order.status !== 'DELIVERED' && order.status !== 'CANCELED';
     });
   }, [orders, filter]);
@@ -195,6 +201,7 @@ export default function FloristOrdersPage() {
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setFilter('UPCOMING')} className={`rounded-lg px-3 py-2 text-sm ${filter === 'UPCOMING' ? 'bg-brand-600 text-white' : 'bg-white text-gray-700 border'}`}>امروز و آینده</button>
             <button type="button" onClick={() => setFilter('TODAY')} className={`rounded-lg px-3 py-2 text-sm ${filter === 'TODAY' ? 'bg-brand-600 text-white' : 'bg-white text-gray-700 border'}`}>فقط امروز</button>
+            <button type="button" onClick={() => setFilter('TOMORROW')} className={`rounded-lg px-3 py-2 text-sm ${filter === 'TOMORROW' ? 'bg-brand-600 text-white' : 'bg-white text-gray-700 border'}`}>فقط فردا</button>
             <button type="button" onClick={() => setFilter('ALL')} className={`rounded-lg px-3 py-2 text-sm ${filter === 'ALL' ? 'bg-brand-600 text-white' : 'bg-white text-gray-700 border'}`}>همه سفارش‌ها</button>
           </div>
         </div>
