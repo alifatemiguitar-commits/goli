@@ -98,6 +98,26 @@ type OrderProfitSummary = {
   note: string;
 };
 
+type OrderConsumptionSummary = {
+  filters: { from: string; to: string };
+  totals: {
+    products_count: number;
+    quantity_base: number;
+    material_cost: number;
+    orders_count: number;
+  };
+  lines: Array<{
+    product_id: string;
+    product_name: string;
+    unit: string;
+    quantity_base: number;
+    material_cost: number;
+    orders_count: number;
+    issue_count: number;
+  }>;
+  note: string;
+};
+
 type Order = {
   id: string;
   order_no: string;
@@ -189,6 +209,8 @@ export default function FloristOrdersPage() {
   const [profitGroupBy, setProfitGroupBy] = useState<'day' | 'month'>('day');
   const [profitReport, setProfitReport] = useState<OrderProfitSummary | null>(null);
   const [profitLoading, setProfitLoading] = useState(false);
+  const [consumptionReport, setConsumptionReport] = useState<OrderConsumptionSummary | null>(null);
+  const [consumptionLoading, setConsumptionLoading] = useState(false);
   const [costSummaryOrderId, setCostSummaryOrderId] = useState('');
   const [costSummaryByOrder, setCostSummaryByOrder] = useState<Record<string, OrderCostSummary>>({});
   const [costSummaryLoadingId, setCostSummaryLoadingId] = useState('');
@@ -419,6 +441,22 @@ export default function FloristOrdersPage() {
     }
   }
 
+  async function loadConsumptionSummary() {
+    setConsumptionLoading(true);
+    setError('');
+    try {
+      const query = new URLSearchParams({ from: profitFrom, to: profitTo });
+      const report = await api<OrderConsumptionSummary>(
+        '/little-store/orders/consumption-summary?' + query.toString(),
+      );
+      setConsumptionReport(report);
+    } catch (e) {
+      setError(e instanceof ApiRequestError ? e.message : 'دریافت گزارش مواد مصرفی انجام نشد.');
+    } finally {
+      setConsumptionLoading(false);
+    }
+  }
+
   async function toggleCostSummary(order: Order) {
     if (costSummaryOrderId === order.id) {
       setCostSummaryOrderId('');
@@ -557,6 +595,44 @@ export default function FloristOrdersPage() {
             </table>
           </div>
           <p className="text-xs text-gray-500">{profitReport.note}</p>
+        </>}
+      </section>
+
+      <section className="card space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-gray-900">گزارش تجمیعی مواد مصرفی</h2>
+            <p className="mt-1 text-xs text-gray-500">مصرف واقعی مواد و کالاهایی که هنگام تحویل سفارش از انبار خارج شده‌اند.</p>
+          </div>
+          <button type="button" className="btn-primary disabled:opacity-50" disabled={consumptionLoading || !profitFrom || !profitTo || profitFrom > profitTo} onClick={() => void loadConsumptionSummary()}>
+            {consumptionLoading ? 'در حال تهیه گزارش…' : 'تهیه گزارش مواد مصرفی'}
+          </button>
+        </div>
+        {consumptionReport && <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="rounded-lg bg-gray-50 p-3"><div className="text-xs text-gray-500">تعداد کالا و مواد</div><div className="mt-1 font-bold">{faNumber(consumptionReport.totals.products_count)}</div></div>
+            <div className="rounded-lg bg-gray-50 p-3"><div className="text-xs text-gray-500">تعداد سفارش‌های مرتبط</div><div className="mt-1 font-bold">{faNumber(consumptionReport.totals.orders_count)}</div></div>
+            <div className="rounded-lg bg-gray-50 p-3"><div className="text-xs text-gray-500">هزینه مواد بر اساس FIFO</div><div className="mt-1 font-bold">{toman(consumptionReport.totals.material_cost)}</div></div>
+            <div className="rounded-lg bg-gray-50 p-3"><div className="text-xs text-gray-500">تعداد دفعات خروج از انبار</div><div className="mt-1 font-bold">{faNumber(consumptionReport.lines.reduce((sum, line) => sum + line.issue_count, 0))}</div></div>
+          </div>
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="table-base min-w-[700px]">
+              <thead><tr><th>کالا یا ماده مصرفی</th><th>مقدار مصرف‌شده</th><th>واحد پایه</th><th>هزینه FIFO</th><th>تعداد سفارش</th><th>دفعات خروج</th></tr></thead>
+              <tbody>
+                {consumptionReport.lines.length === 0
+                  ? <tr><td colSpan={6} className="py-6 text-center text-sm text-gray-500">در این بازه خروج انبار مرتبط با سفارش تحویل‌شده ثبت نشده است.</td></tr>
+                  : consumptionReport.lines.map((line) => <tr key={line.product_id}>
+                    <td className="font-medium">{line.product_name}</td>
+                    <td>{faNumber(line.quantity_base)}</td>
+                    <td>{line.unit}</td>
+                    <td>{toman(line.material_cost)}</td>
+                    <td>{faNumber(line.orders_count)}</td>
+                    <td>{faNumber(line.issue_count)}</td>
+                  </tr>)}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-gray-500">{consumptionReport.note}</p>
         </>}
       </section>
 
