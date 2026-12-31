@@ -21,6 +21,15 @@ type OrderProduct = {
   base_unit?: { id: string; name: string; symbol: string };
 };
 
+type ProductConsumptionConversion = {
+  id: string;
+  from_unit_id: string;
+  to_unit_id: string;
+  is_consumption_unit: boolean;
+  is_active: boolean;
+  from_unit: { id: string; name: string; symbol: string };
+};
+
 type OrderItem = {
   id: string;
   product_id: string;
@@ -108,7 +117,9 @@ export default function FloristOrdersPage() {
   });
   const [itemTargetId, setItemTargetId] = useState('');
   const [itemSaving, setItemSaving] = useState(false);
-  const [itemForm, setItemForm] = useState({ product_id: '', quantity: '1', description: '' });
+  const [itemUnits, setItemUnits] = useState<Array<{ id: string; name: string; symbol: string }>>([]);
+  const [itemUnitsLoading, setItemUnitsLoading] = useState(false);
+  const [itemForm, setItemForm] = useState({ product_id: '', unit_id: '', quantity: '1', description: '' });
   const [paymentTargetId, setPaymentTargetId] = useState('');
   const [paymentSaving, setPaymentSaving] = useState(false);
   const [paymentKey, setPaymentKey] = useState('');
@@ -223,20 +234,62 @@ export default function FloristOrdersPage() {
     }
   }
 
-  function openItemForm(order: Order) {
+  async function loadItemUnits(productId: string) {
+    const product = products.find((entry) => entry.id === productId);
+    if (!product) {
+      setItemUnits([]);
+      return;
+    }
+    setItemUnitsLoading(true);
+    try {
+      const conversions = await api<ProductConsumptionConversion[]>(
+        '/little-store/products/' + productId + '/conversions',
+      );
+      const eligible = conversions
+        .filter((conversion) =>
+          conversion.is_active &&
+          conversion.is_consumption_unit &&
+          conversion.to_unit_id === product.base_unit_id,
+        )
+        .map((conversion) => conversion.from_unit);
+      const base = product.base_unit;
+      const units = [
+        ...(base ? [base] : [{ id: product.base_unit_id, name: 'واحد پایه', symbol: '' }]),
+        ...eligible.filter((unit) => unit.id !== product.base_unit_id),
+      ];
+      setItemUnits(units);
+      setItemForm((current) => ({
+        ...current,
+        unit_id: units.some((unit) => unit.id === current.unit_id)
+          ? current.unit_id
+          : units[0]?.id || '',
+      }));
+    } catch (e) {
+      setItemUnits([]);
+      setError(e instanceof ApiRequestError ? e.message : 'دریافت واحدهای مصرف کالا انجام نشد.');
+    } finally {
+      setItemUnitsLoading(false);
+    }
+  }
+
+  async function openItemForm(order: Order) {
+    const productId = products[0]?.id || '';
     setItemTargetId(order.id);
-    setItemForm({
-      product_id: products[0]?.id || '',
-      quantity: '1',
-      description: '',
-    });
+    setItemForm({ product_id: productId, unit_id: '', quantity: '1', description: '' });
+    if (productId) await loadItemUnits(productId);
+    else setItemUnits([]);
+  }
+
+  async function selectItemProduct(productId: string) {
+    setItemForm((current) => ({ ...current, product_id: productId, unit_id: '' }));
+    await loadItemUnits(productId);
   }
 
   async function addOrderItem(event: React.FormEvent<HTMLFormElement>, order: Order) {
     event.preventDefault();
     const product = products.find((entry) => entry.id === itemForm.product_id);
     const quantity = Number(itemForm.quantity);
-    if (!product || !Number.isFinite(quantity) || quantity <= 0 || Number(quantity.toFixed(3)) !== quantity) {
+    if (!product || !itemForm.unit_id || !Number.isFinite(quantity) || quantity <= 0 || Number(quantity.toFixed(3)) !== quantity) {
       setError('کالا و مقدار معتبر را انتخاب کنید.');
       return;
     }
@@ -248,7 +301,7 @@ export default function FloristOrdersPage() {
         method: 'POST',
         body: JSON.stringify({
           product_id: product.id,
-          unit_id: product.base_unit_id,
+          unit_id: itemForm.unit_id,
           quantity,
           description: itemForm.description.trim() || undefined,
         }),
@@ -400,14 +453,17 @@ export default function FloristOrdersPage() {
                       <td colSpan={8} className="bg-blue-50/60 p-3">
                         {products.length === 0 ? <div className="text-sm text-gray-600">ابتدا کالاها و واحد پایه آن‌ها را در بخش کالاهای فروشگاه تعریف کنید.</div> : (
                           <form onSubmit={(event) => void addOrderItem(event, order)} className="grid grid-cols-1 gap-3 md:grid-cols-4">
-                            <label className="field-label">کالا یا ماده مصرفی<select required className="input-base mt-1" value={itemForm.product_id} onChange={(e) => setItemForm((v) => ({ ...v, product_id: e.target.value }))}>
+                            <label className="field-label">کالا یا ماده مصرفی<select required className="input-base mt-1" value={itemForm.product_id} onChange={(e) => void selectItemProduct(e.target.value)}>
                               {products.map((product) => <option key={product.id} value={product.id}>{product.name} · {product.base_unit?.symbol || product.base_unit?.name || 'واحد پایه'}</option>)}
                             </select></label>
-                            <label className="field-label">مقدار به واحد پایه<input required className="input-base mt-1" type="number" min="0.001" max="999999999" step="0.001" value={itemForm.quantity} onChange={(e) => setItemForm((v) => ({ ...v, quantity: e.target.value }))} /></label>
+                            <label className="field-label">واحد مصرف<select required className="input-base mt-1" value={itemForm.unit_id} disabled={itemUnitsLoading || itemUnits.length === 0} onChange={(e) => setItemForm((v) => ({ ...v, unit_id: e.target.value }))}>
+                              {itemUnits.map((unit) => <option key={unit.id} value={unit.id}>{unit.name} {unit.symbol ? '· ' + unit.symbol : ''}</option>)}
+                            </select></label>
+                            <label className="field-label">مقدار<input required className="input-base mt-1" type="number" min="0.001" max="999999999" step="0.001" value={itemForm.quantity} onChange={(e) => setItemForm((v) => ({ ...v, quantity: e.target.value }))} /></label>
                             <label className="field-label md:col-span-2">توضیح (اختیاری)<input className="input-base mt-1" maxLength={1000} value={itemForm.description} onChange={(e) => setItemForm((v) => ({ ...v, description: e.target.value }))} /></label>
-                            <div className="text-xs text-gray-600 md:col-span-4">مقدار با واحد پایه کالا ثبت می‌شود. این کار فقط نیاز مصرف سفارش را ثبت می‌کند و هنوز موجودی انبار را تغییر نمی‌دهد.</div>
+                            <div className="text-xs text-gray-600 md:col-span-4">فقط واحد پایه یا واحدی که برای این کالا به‌عنوان «واحد مصرف» تعریف شده قابل انتخاب است. مقدار به واحد پایه تبدیل و ذخیره می‌شود؛ موجودی انبار هنوز کسر نمی‌شود.</div>
                             <div className="flex gap-2 md:col-span-4">
-                              <button type="submit" disabled={itemSaving || !itemForm.product_id} className="btn-primary disabled:opacity-50">{itemSaving ? 'در حال ثبت…' : 'ثبت قلم سفارش'}</button>
+                              <button type="submit" disabled={itemSaving || itemUnitsLoading || !itemForm.product_id || !itemForm.unit_id} className="btn-primary disabled:opacity-50">{itemSaving ? 'در حال ثبت…' : 'ثبت قلم سفارش'}</button>
                               <button type="button" disabled={itemSaving} className="btn-secondary" onClick={() => setItemTargetId('')}>انصراف</button>
                             </div>
                           </form>
