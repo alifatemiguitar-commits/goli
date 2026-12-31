@@ -98,6 +98,54 @@ type OrderProfitSummary = {
   note: string;
 };
 
+type OrderConsumptionSummary = {
+  filters: { from: string; to: string };
+  totals: {
+    products_count: number;
+    quantity_base: number;
+    material_cost: number;
+    orders_count: number;
+  };
+  lines: Array<{
+    product_id: string;
+    product_name: string;
+    unit: string;
+    quantity_base: number;
+    material_cost: number;
+    orders_count: number;
+    issue_count: number;
+  }>;
+  note: string;
+};
+
+type InventoryMovementSummary = {
+  filters: { from: string; to: string };
+  totals: {
+    products_count: number;
+    opening_quantity: number;
+    incoming_quantity: number;
+    outgoing_quantity: number;
+    closing_quantity: number;
+    incoming_cost: number;
+    outgoing_cost: number;
+  };
+  lines: Array<{
+    product_id: string;
+    product_name: string;
+    sku?: string | null;
+    unit: string;
+    min_stock: number;
+    opening_quantity: number;
+    incoming_quantity: number;
+    outgoing_quantity: number;
+    closing_quantity: number;
+    incoming_cost: number;
+    outgoing_cost: number;
+    below_minimum: boolean;
+  }>;
+  note: string;
+};
+
 type Order = {
   id: string;
   order_no: string;
@@ -189,6 +237,10 @@ export default function FloristOrdersPage() {
   const [profitGroupBy, setProfitGroupBy] = useState<'day' | 'month'>('day');
   const [profitReport, setProfitReport] = useState<OrderProfitSummary | null>(null);
   const [profitLoading, setProfitLoading] = useState(false);
+  const [consumptionReport, setConsumptionReport] = useState<OrderConsumptionSummary | null>(null);
+  const [consumptionLoading, setConsumptionLoading] = useState(false);
+  const [movementReport, setMovementReport] = useState<InventoryMovementSummary | null>(null);
+  const [movementLoading, setMovementLoading] = useState(false);
   const [costSummaryOrderId, setCostSummaryOrderId] = useState('');
   const [costSummaryByOrder, setCostSummaryByOrder] = useState<Record<string, OrderCostSummary>>({});
   const [costSummaryLoadingId, setCostSummaryLoadingId] = useState('');
@@ -419,6 +471,38 @@ export default function FloristOrdersPage() {
     }
   }
 
+  async function loadConsumptionSummary() {
+    setConsumptionLoading(true);
+    setError('');
+    try {
+      const query = new URLSearchParams({ from: profitFrom, to: profitTo });
+      const report = await api<OrderConsumptionSummary>(
+        '/little-store/orders/consumption-summary?' + query.toString(),
+      );
+      setConsumptionReport(report);
+    } catch (e) {
+      setError(e instanceof ApiRequestError ? e.message : 'دریافت گزارش مواد مصرفی انجام نشد.');
+    } finally {
+      setConsumptionLoading(false);
+    }
+  }
+
+  async function loadInventoryMovementSummary() {
+    setMovementLoading(true);
+    setError('');
+    try {
+      const query = new URLSearchParams({ from: profitFrom, to: profitTo });
+      const report = await api<InventoryMovementSummary>(
+        '/little-store/inventory/movement-summary?' + query.toString(),
+      );
+      setMovementReport(report);
+    } catch (e) {
+      setError(e instanceof ApiRequestError ? e.message : 'دریافت گزارش گردش انبار انجام نشد.');
+    } finally {
+      setMovementLoading(false);
+    }
+  }
+
   async function toggleCostSummary(order: Order) {
     if (costSummaryOrderId === order.id) {
       setCostSummaryOrderId('');
@@ -557,6 +641,85 @@ export default function FloristOrdersPage() {
             </table>
           </div>
           <p className="text-xs text-gray-500">{profitReport.note}</p>
+        </>}
+      </section>
+
+      <section className="card space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-gray-900">گزارش تجمیعی مواد مصرفی</h2>
+            <p className="mt-1 text-xs text-gray-500">مصرف واقعی مواد و کالاهایی که هنگام تحویل سفارش از انبار خارج شده‌اند.</p>
+          </div>
+          <button type="button" className="btn-primary disabled:opacity-50" disabled={consumptionLoading || !profitFrom || !profitTo || profitFrom > profitTo} onClick={() => void loadConsumptionSummary()}>
+            {consumptionLoading ? 'در حال تهیه گزارش…' : 'تهیه گزارش مواد مصرفی'}
+          </button>
+        </div>
+        {consumptionReport && <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="rounded-lg bg-gray-50 p-3"><div className="text-xs text-gray-500">تعداد کالا و مواد</div><div className="mt-1 font-bold">{faNumber(consumptionReport.totals.products_count)}</div></div>
+            <div className="rounded-lg bg-gray-50 p-3"><div className="text-xs text-gray-500">تعداد سفارش‌های مرتبط</div><div className="mt-1 font-bold">{faNumber(consumptionReport.totals.orders_count)}</div></div>
+            <div className="rounded-lg bg-gray-50 p-3"><div className="text-xs text-gray-500">هزینه مواد بر اساس FIFO</div><div className="mt-1 font-bold">{toman(consumptionReport.totals.material_cost)}</div></div>
+            <div className="rounded-lg bg-gray-50 p-3"><div className="text-xs text-gray-500">تعداد دفعات خروج از انبار</div><div className="mt-1 font-bold">{faNumber(consumptionReport.lines.reduce((sum, line) => sum + line.issue_count, 0))}</div></div>
+          </div>
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="table-base min-w-[700px]">
+              <thead><tr><th>کالا یا ماده مصرفی</th><th>مقدار مصرف‌شده</th><th>واحد پایه</th><th>هزینه FIFO</th><th>تعداد سفارش</th><th>دفعات خروج</th></tr></thead>
+              <tbody>
+                {consumptionReport.lines.length === 0
+                  ? <tr><td colSpan={6} className="py-6 text-center text-sm text-gray-500">در این بازه خروج انبار مرتبط با سفارش تحویل‌شده ثبت نشده است.</td></tr>
+                  : consumptionReport.lines.map((line) => <tr key={line.product_id}>
+                    <td className="font-medium">{line.product_name}</td>
+                    <td>{faNumber(line.quantity_base)}</td>
+                    <td>{line.unit}</td>
+                    <td>{toman(line.material_cost)}</td>
+                    <td>{faNumber(line.orders_count)}</td>
+                    <td>{faNumber(line.issue_count)}</td>
+                  </tr>)}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-gray-500">{consumptionReport.note}</p>
+        </>}
+      </section>
+
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-gray-900">گزارش گردش و مانده مواد اولیه</h2>
+            <p className="mt-1 text-xs text-gray-500">مانده اول دوره + ورود − خروج = مانده پایان دوره؛ بر اساس گردش‌های ثبت‌شده انبار.</p>
+          </div>
+          <button type="button" className="btn-primary disabled:opacity-50" disabled={movementLoading || !profitFrom || !profitTo || profitFrom > profitTo} onClick={() => void loadInventoryMovementSummary()}>
+            {movementLoading ? 'در حال تهیه گزارش…' : 'تهیه گزارش گردش انبار'}
+          </button>
+        </div>
+        {movementReport && <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="rounded-lg bg-gray-50 p-3"><div className="text-xs text-gray-500">تعداد کالاها</div><div className="mt-1 font-bold">{faNumber(movementReport.totals.products_count)}</div></div>
+            <div className="rounded-lg bg-gray-50 p-3"><div className="text-xs text-gray-500">مجموع ورودی</div><div className="mt-1 font-bold">{faNumber(movementReport.totals.incoming_quantity)}</div></div>
+            <div className="rounded-lg bg-gray-50 p-3"><div className="text-xs text-gray-500">مجموع خروجی</div><div className="mt-1 font-bold">{faNumber(movementReport.totals.outgoing_quantity)}</div></div>
+            <div className="rounded-lg bg-gray-50 p-3"><div className="text-xs text-gray-500">مانده پایان دوره</div><div className="mt-1 font-bold">{faNumber(movementReport.totals.closing_quantity)}</div></div>
+          </div>
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="table-base min-w-[1050px]">
+              <thead><tr><th>کالا / ماده</th><th>مانده اول دوره</th><th>ورودی</th><th>خروجی</th><th>مانده پایان دوره</th><th>حداقل موجودی</th><th>هزینه ورودی</th><th>بهای خروج</th><th>وضعیت</th></tr></thead>
+              <tbody>
+                {movementReport.lines.length === 0
+                  ? <tr><td colSpan={9} className="py-6 text-center text-sm text-gray-500">برای این بازه کالایی ثبت نشده است.</td></tr>
+                  : movementReport.lines.map((line) => <tr key={line.product_id}>
+                    <td className="font-medium">{line.product_name}{line.sku ? <div className="text-xs text-gray-500" dir="ltr">{line.sku}</div> : null}</td>
+                    <td>{faNumber(line.opening_quantity)} {line.unit}</td>
+                    <td>{faNumber(line.incoming_quantity)} {line.unit}</td>
+                    <td>{faNumber(line.outgoing_quantity)} {line.unit}</td>
+                    <td className="font-semibold">{faNumber(line.closing_quantity)} {line.unit}</td>
+                    <td>{faNumber(line.min_stock)} {line.unit}</td>
+                    <td>{toman(line.incoming_cost)}</td>
+                    <td>{toman(line.outgoing_cost)}</td>
+                    <td><span className={line.below_minimum ? 'text-red-600 font-medium' : 'text-emerald-700'}>{line.below_minimum ? 'کمتر از حداقل' : 'مناسب'}</span></td>
+                  </tr>)}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-gray-500">{movementReport.note}</p>
         </>}
       </section>
 
