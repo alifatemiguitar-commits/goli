@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, ApiRequestError, faDate, faNumber, toman } from '@/lib/api';
 import { Alert, EmptyState, PageHeader, Spinner } from '@/components/ui';
 
-type PurchaseRow = { productId: string; quantity: string; unitPrice: string };
+type PurchaseRow = { productId: string; purchaseUnitId: string; quantity: string; unitPrice: string };
 
 function todayLocal() {
   const d = new Date();
@@ -17,7 +17,7 @@ export default function FloristPottedPlantsPage() {
   const pagePurchases = purchases.filter((purchase) => String(purchase.purchase_no ?? '').startsWith('POTTED-'));
   const [date, setDate] = useState(todayLocal());
   const [description, setDescription] = useState('');
-  const [rows, setRows] = useState<PurchaseRow[]>([{ productId: '', quantity: '1', unitPrice: '' }]);
+  const [rows, setRows] = useState<PurchaseRow[]>([{ productId: '', purchaseUnitId: '', quantity: '1', unitPrice: '' }]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -30,7 +30,16 @@ export default function FloristPottedPlantsPage() {
         api<any[]>('/little-store/products'),
         api<any[]>('/little-store/purchases'),
       ]);
-      setProducts(productData.filter((p) => p.is_active && ['گل و گیاه آپارتمانی', 'گلدان'].includes(p.category?.name)));
+      const eligible = productData.filter((p) => p.is_active && ['گل و گیاه آپارتمانی', 'گلدان'].includes(p.category?.name));
+      const withConversions = await Promise.all(eligible.map(async (product) => {
+        try {
+          const conversions = await api<any[]>(`/little-store/products/${product.id}/conversions`);
+          return { ...product, purchaseConversions: conversions.filter((conversion) => conversion.is_active && conversion.is_purchase_unit && conversion.to_unit_id === product.base_unit_id) };
+        } catch {
+          return { ...product, purchaseConversions: [] };
+        }
+      }));
+      setProducts(withConversions);
       setPurchases(purchaseData);
     } catch (e) {
       setError(e instanceof ApiRequestError ? e.message : 'دریافت اطلاعات ورود گلدان‌ها ناموفق بود');
@@ -60,7 +69,7 @@ export default function FloristPottedPlantsPage() {
     }
     for (const row of valid) {
       const product = products.find((p) => p.id === row.productId);
-      if (!product?.base_unit_id) {
+      if (!product?.base_unit_id || !(row.purchaseUnitId || product.base_unit_id)) {
         setError('واحد پایه یکی از کالاها مشخص نیست. ابتدا واحد پایه کالا را در بخش محصولات ثبت کنید.');
         return;
       }
@@ -85,7 +94,7 @@ export default function FloristPottedPlantsPage() {
           method: 'POST',
           body: JSON.stringify({
             product_id: row.productId,
-            purchase_unit_id: product.base_unit_id,
+            purchase_unit_id: row.purchaseUnitId || product.base_unit_id,
             purchase_quantity: Number(row.quantity),
             unit_purchase_price: String(Math.round(Number(row.unitPrice))),
           }),
@@ -94,7 +103,7 @@ export default function FloristPottedPlantsPage() {
 
       await api(`/little-store/purchases/${purchase.id}/post`, { method: 'POST' });
       setSuccess('خرید ثبت نهایی شد و هر قلم به‌صورت محموله مستقل به موجودی انبار اضافه شد.');
-      setRows([{ productId: '', quantity: '1', unitPrice: '' }]);
+      setRows([{ productId: '', purchaseUnitId: '', quantity: '1', unitPrice: '' }]);
       setDescription('');
       await load();
     } catch (e) {
@@ -136,27 +145,34 @@ export default function FloristPottedPlantsPage() {
         <div className="space-y-3">
           {rows.map((row, index) => (
             <div key={index} className="grid grid-cols-1 items-end gap-3 rounded-lg border border-gray-100 p-3 sm:grid-cols-12">
-              <div className="sm:col-span-5">
+              <div className="sm:col-span-4">
                 <label className="label">نام کالا / گلدان</label>
-                <select className="input" value={row.productId} onChange={(e) => updateRow(index, { productId: e.target.value })} required>
+                <select className="input" value={row.productId} onChange={(e) => { const selected = products.find((product) => product.id === e.target.value); updateRow(index, { productId: e.target.value, purchaseUnitId: selected?.base_unit_id ?? '' }); }} required>
                   <option value="">انتخاب کالا…</option>
                   {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </div>
+              <div className="sm:col-span-3">
+                <label className="label">واحد خرید</label>
+                <select className="input" value={row.purchaseUnitId} onChange={(e) => updateRow(index, { purchaseUnitId: e.target.value })} required>
+                  <option value="">انتخاب واحد…</option>
+                  {(() => { const product = products.find((p) => p.id === row.productId); return product ? <><option value={product.base_unit_id}>{product.base_unit?.name ?? 'واحد پایه'} (پایه)</option>{(product.purchaseConversions ?? []).map((conversion: any) => <option key={conversion.id} value={conversion.from_unit_id}>{conversion.from_unit?.name ?? 'واحد خرید'} — هر {conversion.from_unit?.name ?? 'واحد'} = {conversion.conversion_factor} {product.base_unit?.name ?? 'واحد پایه'}</option>)}</> : null; })()}
                 </select>
               </div>
               <div className="sm:col-span-2">
                 <label className="label">تعداد</label>
                 <input className="input" dir="ltr" type="number" min="0.001" step="0.001" value={row.quantity} onChange={(e) => updateRow(index, { quantity: e.target.value })} required />
               </div>
-              <div className="sm:col-span-3">
+              <div className="sm:col-span-2">
                 <label className="label">قیمت خرید هر واحد (تومان)</label>
                 <input className="input" dir="ltr" type="number" min="0" step="1" value={row.unitPrice} onChange={(e) => updateRow(index, { unitPrice: e.target.value })} required />
               </div>
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-1">
                 <button type="button" disabled={rows.length === 1} onClick={() => setRows((current) => current.filter((_, i) => i !== index))} className="btn-ghost w-full text-red-600">حذف قلم</button>
               </div>
             </div>
           ))}
-          <button type="button" onClick={() => setRows((current) => [...current, { productId: '', quantity: '1', unitPrice: '' }])} className="btn-secondary text-sm">+ افزودن کالا</button>
+          <button type="button" onClick={() => setRows((current) => [...current, { productId: '', purchaseUnitId: '', quantity: '1', unitPrice: '' }])} className="btn-secondary text-sm">+ افزودن کالا</button>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
