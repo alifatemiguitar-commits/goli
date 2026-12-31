@@ -153,7 +153,7 @@ export default function FloristPottedPlantsPage() {
             {saving && <Spinner className="text-white" />} ثبت خرید و افزودن به انبار
           </button>
         </div>
-        <p className="text-xs text-gray-500">برای هر کالا، نام، تعداد و قیمت خرید را وارد کنید. برای ثبت کالاهای جدید، ابتدا آن‌ها را در بخش محصولات تعریف کنید.</p>
+        <p className="text-xs text-gray-500">فقط کالاهای فعال با دسته‌بندی «گل و گیاه آپارتمانی» نمایش داده می‌شوند. ابتدا کالاها را در بخش محصولات انبار گلفروشی به این دسته متصل کنید.</p>
       </form>
 
       <div className="card overflow-x-auto p-0">
