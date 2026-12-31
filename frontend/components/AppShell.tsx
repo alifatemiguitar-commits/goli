@@ -44,7 +44,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { href: '/app/card-readers', label: 'کارتخوان و کارت', icon: '💳', feature: 'cardreaders.enabled' },
       { href: '/app/customers', label: 'مشتریان', icon: '👥', feature: 'allcustomers.enabled' },
       { label: 'حسابداری', icon: '🧮', disabled: true },
-      { href: '/app/reports', label: 'گزارش', icon: '📈', feature: 'reports.basic' },
+      { href: '/app/florist-reports', label: 'گزارش', icon: '📈', feature: 'reports.basic' },
       { label: 'تنظیمات', icon: '⚙️', disabled: true },
       { href: '/app/billing', label: 'اشتراک', icon: '⭐' },
     ],
