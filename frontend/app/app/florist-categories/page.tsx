@@ -105,7 +105,7 @@ export default function FloristCategoriesPage() {
   };
 
   const addRecommended = async () => {
-    const existing = new Map(categories.map((category) => [category.name.trim(), category]));
+    const existing = new Map<string, Category>(categories.map((category) => [category.name.trim(), category] as const));
     const pending = RECOMMENDED_CATEGORIES.filter((categoryName) => {
       const category = existing.get(categoryName);
       return !category || !category.is_active;
