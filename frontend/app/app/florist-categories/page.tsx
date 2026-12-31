@@ -105,10 +105,13 @@ export default function FloristCategoriesPage() {
   };
 
   const addRecommended = async () => {
-    const existing = new Set(categories.map((category) => category.name.trim()));
-    const missing = RECOMMENDED_CATEGORIES.filter((category) => !existing.has(category));
-    if (missing.length === 0) {
-      setSuccess('هر ۸ دسته‌بندی پیشنهادی از قبل وجود دارند.');
+    const existing = new Map(categories.map((category) => [category.name.trim(), category]));
+    const pending = RECOMMENDED_CATEGORIES.filter((categoryName) => {
+      const category = existing.get(categoryName);
+      return !category || !category.is_active;
+    });
+    if (pending.length === 0) {
+      setSuccess('هر ۸ دسته‌بندی پیشنهادی فعال هستند.');
       return;
     }
 
@@ -116,22 +119,32 @@ export default function FloristCategoriesPage() {
     setError('');
     setSuccess('');
     let added = 0;
+    let reactivated = 0;
     try {
-      for (const categoryName of missing) {
-        await api('/little-store/categories', {
-          method: 'POST',
-          body: JSON.stringify({
-            name: categoryName,
-            sort_order: RECOMMENDED_CATEGORIES.indexOf(categoryName),
-            is_active: true,
-          }),
-        });
-        added += 1;
+      for (const categoryName of pending) {
+        const category = existing.get(categoryName);
+        if (category) {
+          await api(`/little-store/categories/${category.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ is_active: true }),
+          });
+          reactivated += 1;
+        } else {
+          await api('/little-store/categories', {
+            method: 'POST',
+            body: JSON.stringify({
+              name: categoryName,
+              sort_order: RECOMMENDED_CATEGORIES.indexOf(categoryName),
+              is_active: true,
+            }),
+          });
+          added += 1;
+        }
       }
-      setSuccess(`${added} دسته‌بندی پیشنهادی اضافه شد.`);
+      setSuccess(`${added} دسته جدید اضافه و ${reactivated} دسته غیرفعال دوباره فعال شد.`);
       await load();
     } catch (e) {
-      setError(e instanceof ApiRequestError ? e.message : 'افزودن همه دسته‌بندی‌ها کامل نشد. دوباره تلاش کنید؛ موارد ثبت‌شده تکراری نخواهند شد.');
+      setError(e instanceof ApiRequestError ? e.message : 'تکمیل دسته‌بندی‌های پیشنهادی کامل نشد. دوباره تلاش کنید.');
       await load();
     } finally {
       setSeeding(false);
