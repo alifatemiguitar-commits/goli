@@ -316,6 +316,19 @@ export default function FloristOrdersPage() {
     }
   }
 
+  async function removeOrderItem(order: Order, item: OrderItem) {
+    if (!window.confirm('قلم «' + item.product.name + '» از سفارش حذف شود؟')) return;
+    setError('');
+    setSuccess('');
+    try {
+      await api('/little-store/orders/' + order.id + '/items/' + item.id, { method: 'DELETE' });
+      setSuccess('قلم از سفارش ' + order.order_no + ' حذف شد.');
+      await load();
+    } catch (e) {
+      setError(e instanceof ApiRequestError ? e.message : 'حذف قلم سفارش انجام نشد.');
+    }
+  }
+
   function openPaymentForm(order: Order) {
     const remaining = Math.max(0, Number(order.total_amount) - Number(order.received_amount || 0));
     setPaymentTargetId(order.id);
@@ -428,7 +441,7 @@ export default function FloristOrdersPage() {
                         {serviceTypes.find((x) => x.value === order.service_type)?.label || order.service_type}
                         <div className="text-xs text-gray-500">{order.title}</div>
                         {order.items?.length ? <div className="mt-1 space-y-1 text-[11px] text-gray-600">
-                          {order.items.map((item) => <div key={item.id}>• {item.product.name}: {faNumber(Number(item.quantity))} {item.unit.symbol || item.unit.name}{item.description ? ' · ' + item.description : ''}</div>)}
+                          {order.items.map((item) => <div key={item.id} className="flex items-center gap-2"><span>• {item.product.name}: {faNumber(Number(item.quantity))} {item.unit.symbol || item.unit.name}{item.description ? ' · ' + item.description : ''}</span>{(order.status === 'REGISTERED' || order.status === 'IN_PROGRESS') && <button type="button" className="text-[11px] text-red-600 underline" onClick={() => void removeOrderItem(order, item)}>حذف</button>}</div>)}
                         </div> : <div className="mt-1 text-[11px] text-gray-400">اقلام مصرفی ثبت نشده</div>}
                       </td>
                       <td>{toman(Number(order.total_amount))}</td>
