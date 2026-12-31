@@ -14,6 +14,7 @@ function todayLocal() {
 export default function FloristPottedPlantsPage() {
   const [products, setProducts] = useState<any[]>([]);
   const [purchases, setPurchases] = useState<any[]>([]);
+  const pagePurchases = purchases.filter((purchase) => String(purchase.purchase_no ?? '').startsWith('POTTED-'));
   const [date, setDate] = useState(todayLocal());
   const [description, setDescription] = useState('');
   const [rows, setRows] = useState<PurchaseRow[]>([{ productId: '', quantity: '1', unitPrice: '' }]);
@@ -156,11 +157,11 @@ export default function FloristPottedPlantsPage() {
       </form>
 
       <div className="card overflow-x-auto p-0">
-        <div className="p-4 font-bold">خریدهای ثبت‌شده</div>
-        {loading ? <div className="flex justify-center py-10"><Spinner className="text-brand-600" /></div> : purchases.length === 0 ? <EmptyState message="هنوز خریدی ثبت نشده است" /> : (
+        <div className="p-4 font-bold">خریدهای ثبت‌شده گلدان و گل آپارتمانی</div>
+        {loading ? <div className="flex justify-center py-10"><Spinner className="text-brand-600" /></div> : pagePurchases.length === 0 ? <EmptyState message="هنوز خریدی ثبت نشده است" /> : (
           <table className="table-base">
             <thead><tr><th>تاریخ</th><th>شماره خرید</th><th>اقلام</th><th>جمع خرید</th><th>وضعیت</th></tr></thead>
-            <tbody>{purchases.map((purchase) => <tr key={purchase.id}>
+            <tbody>{pagePurchases.map((purchase) => <tr key={purchase.id}>
               <td>{faDate(purchase.purchase_date)}</td>
               <td dir="ltr" className="font-mono text-xs">{purchase.purchase_no}</td>
               <td className="text-xs">{(purchase.items ?? []).map((item: any) => `${item.product?.name ?? 'کالا'} — ${faNumber(item.purchase_quantity)}`).join('، ') || '—'}</td>
