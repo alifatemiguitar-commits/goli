@@ -6,6 +6,18 @@ import { Alert, EmptyState, PageHeader, Spinner } from '@/components/ui';
 
 type Category = { id: string; name: string; is_active: boolean };
 type Unit = { id: string; name: string; symbol: string; is_active: boolean };
+type Conversion = {
+  id: string;
+  from_unit_id: string;
+  to_unit_id: string;
+  conversion_factor: string | number;
+  is_purchase_unit: boolean;
+  is_sale_unit: boolean;
+  is_consumption_unit: boolean;
+  is_active: boolean;
+  from_unit?: Unit;
+  to_unit?: Unit;
+};
 type Product = {
   id: string;
   name: string;
@@ -26,6 +38,14 @@ export default function FloristProductsPage() {
   const [unitName, setUnitName] = useState('');
   const [unitSymbol, setUnitSymbol] = useState('');
   const [unitType, setUnitType] = useState<'COUNT' | 'LENGTH' | 'WEIGHT' | 'VOLUME' | 'OTHER'>('COUNT');
+  const [conversionProductId, setConversionProductId] = useState('');
+  const [conversions, setConversions] = useState<Conversion[]>([]);
+  const [conversionUnitId, setConversionUnitId] = useState('');
+  const [conversionFactor, setConversionFactor] = useState('');
+  const [conversionPurchase, setConversionPurchase] = useState(true);
+  const [conversionSale, setConversionSale] = useState(false);
+  const [conversionConsumption, setConversionConsumption] = useState(false);
+  const [savingConversion, setSavingConversion] = useState(false);
   const [savingUnit, setSavingUnit] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [editing, setEditing] = useState<Product | null>(null);
@@ -54,6 +74,73 @@ export default function FloristProductsPage() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (!conversionProductId) {
+      setConversions([]);
+      return;
+    }
+    let cancelled = false;
+    api<Conversion[]>(`/little-store/products/${conversionProductId}/conversions`)
+      .then((data) => { if (!cancelled) setConversions(data); })
+      .catch((e) => { if (!cancelled) setError(e instanceof ApiRequestError ? e.message : 'دریافت تبدیل واحدها ناموفق بود'); });
+    return () => { cancelled = true; };
+  }, [conversionProductId]);
+
+  const saveConversion = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const product = products.find((item) => item.id === conversionProductId);
+    if (!product || !conversionUnitId || !conversionFactor.trim() || !Number.isFinite(Number(conversionFactor)) || Number(conversionFactor) <= 0) {
+      setError('کالا، واحد و ضریب تبدیل معتبر را انتخاب کنید.');
+      return;
+    }
+    if (!conversionPurchase && !conversionSale && !conversionConsumption) {
+      setError('حداقل یک کاربرد برای این تبدیل انتخاب کنید.');
+      return;
+    }
+    setSavingConversion(true);
+    setError('');
+    setSuccess('');
+    try {
+      await api(`/little-store/products/${conversionProductId}/conversions`, {
+        method: 'POST',
+        body: JSON.stringify({
+          from_unit_id: conversionUnitId,
+          to_unit_id: product.base_unit_id,
+          conversion_factor: Number(conversionFactor),
+          is_purchase_unit: conversionPurchase,
+          is_sale_unit: conversionSale,
+          is_consumption_unit: conversionConsumption,
+          is_active: true,
+        }),
+      });
+      setConversionUnitId('');
+      setConversionFactor('');
+      setSuccess('تبدیل واحد کالا ثبت شد.');
+      const data = await api<Conversion[]>(`/little-store/products/${conversionProductId}/conversions`);
+      setConversions(data);
+    } catch (e) {
+      setError(e instanceof ApiRequestError ? e.message : 'ثبت تبدیل واحد ناموفق بود');
+    } finally {
+      setSavingConversion(false);
+    }
+  };
+
+  const toggleConversion = async (conversion: Conversion) => {
+    setError('');
+    setSuccess('');
+    try {
+      await api(`/little-store/products/${conversionProductId}/conversions/${conversion.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_active: !conversion.is_active }),
+      });
+      const data = await api<Conversion[]>(`/little-store/products/${conversionProductId}/conversions`);
+      setConversions(data);
+      setSuccess(conversion.is_active ? 'تبدیل واحد غیرفعال شد.' : 'تبدیل واحد فعال شد.');
+    } catch (e) {
+      setError(e instanceof ApiRequestError ? e.message : 'تغییر وضعیت تبدیل واحد ناموفق بود');
+    }
+  };
 
   const saveUnit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -176,6 +263,40 @@ export default function FloristProductsPage() {
           </div>
         </div>
       </form>
+
+      <section className="card mb-6 space-y-4">
+        <h2 className="font-bold">تبدیل واحد هر کالا</h2>
+        <p className="text-sm text-gray-500">ضریب را به معنی تعداد واحد پایه در هر یک واحد انتخابی وارد کنید؛ مثلاً هر بسته ۱۰ شاخه = ضریب ۱۰. واحد انتخابی به واحد پایه همان کالا تبدیل می‌شود.</p>
+        <div>
+          <label className="label">انتخاب کالا</label>
+          <select className="input" value={conversionProductId} onChange={(event) => { setConversionProductId(event.target.value); setConversionUnitId(''); }}>
+            <option value="">انتخاب کالا برای تعریف تبدیل…</option>
+            {products.filter((product) => product.is_active).map((product) => <option key={product.id} value={product.id}>{product.name} — واحد پایه: {product.base_unit?.name ?? 'نامشخص'}</option>)}
+          </select>
+        </div>
+        {conversionProductId && <>
+          <form onSubmit={saveConversion} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label className="label">واحد خرید/فروش/مصرف</label>
+              <select className="input" value={conversionUnitId} onChange={(event) => setConversionUnitId(event.target.value)} required>
+                <option value="">انتخاب واحد…</option>
+                {units.filter((unit) => unit.id !== products.find((product) => product.id === conversionProductId)?.base_unit_id).map((unit) => <option key={unit.id} value={unit.id}>{unit.name} ({unit.symbol})</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="label">ضریب تبدیل به واحد پایه</label>
+              <input className="input" type="number" min="0.000001" step="0.000001" value={conversionFactor} onChange={(event) => setConversionFactor(event.target.value)} placeholder="مثلاً ۱۰" required />
+            </div>
+            <div className="flex flex-wrap items-end gap-3 text-sm">
+              <label className="flex items-center gap-1"><input type="checkbox" checked={conversionPurchase} onChange={(event) => setConversionPurchase(event.target.checked)} /> خرید</label>
+              <label className="flex items-center gap-1"><input type="checkbox" checked={conversionSale} onChange={(event) => setConversionSale(event.target.checked)} /> فروش</label>
+              <label className="flex items-center gap-1"><input type="checkbox" checked={conversionConsumption} onChange={(event) => setConversionConsumption(event.target.checked)} /> مصرف</label>
+            </div>
+            <div className="flex items-end"><button type="submit" disabled={savingConversion || !conversionUnitId} className="btn-primary w-full">{savingConversion && <Spinner className="text-white" />} ثبت تبدیل</button></div>
+          </form>
+          {conversions.length > 0 ? <div className="overflow-x-auto"><table className="table-base"><thead><tr><th>از واحد</th><th>ضریب</th><th>به واحد پایه</th><th>کاربرد</th><th>وضعیت</th><th></th></tr></thead><tbody>{conversions.map((conversion) => <tr key={conversion.id}><td>{conversion.from_unit?.name ?? '—'}</td><td>{conversion.conversion_factor}</td><td>{conversion.to_unit?.name ?? '—'}</td><td>{[conversion.is_purchase_unit && 'خرید', conversion.is_sale_unit && 'فروش', conversion.is_consumption_unit && 'مصرف'].filter(Boolean).join('، ') || '—'}</td><td>{conversion.is_active ? 'فعال' : 'غیرفعال'}</td><td><button type="button" onClick={() => void toggleConversion(conversion)} className="btn-ghost px-2 py-1 text-xs">{conversion.is_active ? 'غیرفعال‌کردن' : 'فعال‌کردن'}</button></td></tr>)}</tbody></table></div> : <p className="text-sm text-gray-500">برای این کالا هنوز تبدیل واحدی ثبت نشده است.</p>}
+        </>}
+      </section>
 
       <form onSubmit={save} className="card mb-6 space-y-4">
         <h2 className="font-bold">{editing ? 'ویرایش کالا' : 'افزودن کالای جدید'}</h2>
