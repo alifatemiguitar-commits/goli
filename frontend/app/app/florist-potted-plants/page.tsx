@@ -30,7 +30,7 @@ export default function FloristPottedPlantsPage() {
         api<any[]>('/little-store/products'),
         api<any[]>('/little-store/purchases'),
       ]);
-      setProducts(productData.filter((p) => p.is_active && p.category?.name === 'گل و گیاه آپارتمانی'));
+      setProducts(productData.filter((p) => p.is_active && ['گل و گیاه آپارتمانی', 'گلدان'].includes(p.category?.name)));
       setPurchases(purchaseData);
     } catch (e) {
       setError(e instanceof ApiRequestError ? e.message : 'دریافت اطلاعات ورود گلدان‌ها ناموفق بود');
