@@ -77,6 +77,22 @@ export default function NewFloristSalePage() {
       return r.consumption || product?.pricing_method === 'MANUAL' || Number(r.unitPrice) > 0;
     });
     if (validRows.length === 0) { setError('حداقل یک قلم معتبر به فاکتور اضافه کنید.'); return; }
+    for (const row of validRows) {
+      const product = products.find((p) => p.id === row.productId);
+      const validUnit = !!product?.base_unit_id && (
+        row.unitId === product.base_unit_id ||
+        (conversions[row.productId] ?? []).some((conversion) =>
+          conversion.from_unit_id === row.unitId &&
+          conversion.to_unit_id === product.base_unit_id &&
+          conversion.is_active &&
+          (row.consumption ? conversion.is_consumption_unit : conversion.is_sale_unit),
+        )
+      );
+      if (!validUnit) {
+        setError(`واحد انتخاب‌شده برای «${product?.name ?? 'کالا'}» معتبر نیست. واحد پایه یا تبدیل فعال متناسب با فروش/مصرف را انتخاب کنید.`);
+        return;
+      }
+    }
     const validPayments = payments.length === 1 ? payments : payments.filter((p) => Number(p.amount) > 0);
     if (!validPayments.length) { setError('روش دریافت وجه را مشخص کنید.'); return; }
 
@@ -182,7 +198,7 @@ export default function NewFloristSalePage() {
                 <label className="label">واحد</label>
                 <select className="input" value={row.unitId} onChange={(e) => updateRow(index, { unitId: e.target.value })} required>
                   {product?.base_unit && <option value={product.base_unit_id}>{product.base_unit.name} (پایه)</option>}
-                  {(conversions[row.productId] ?? []).filter((conversion) => conversion.to_unit_id === product?.base_unit_id && (row.consumption ? conversion.is_consumption_unit : conversion.is_sale_unit)).map((conversion) => (
+                  {(conversions[row.productId] ?? []).filter((conversion) => conversion.is_active && conversion.to_unit_id === product?.base_unit_id && (row.consumption ? conversion.is_consumption_unit : conversion.is_sale_unit)).map((conversion) => (
                     <option key={conversion.id} value={conversion.from_unit_id}>{conversion.from_unit?.name ?? 'واحد تبدیل'}</option>
                   ))}
                 </select>
