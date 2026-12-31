@@ -69,8 +69,16 @@ export default function FloristPottedPlantsPage() {
     }
     for (const row of valid) {
       const product = products.find((p) => p.id === row.productId);
-      if (!product?.base_unit_id || !(row.purchaseUnitId || product.base_unit_id)) {
-        setError('واحد پایه یکی از کالاها مشخص نیست. ابتدا واحد پایه کالا را در بخش محصولات ثبت کنید.');
+      const validPurchaseUnit = !!product?.base_unit_id && (
+        row.purchaseUnitId === product.base_unit_id ||
+        (product.purchaseConversions ?? []).some((conversion: any) =>
+          conversion.from_unit_id === row.purchaseUnitId &&
+          conversion.to_unit_id === product.base_unit_id &&
+          conversion.is_active && conversion.is_purchase_unit,
+        )
+      );
+      if (!validPurchaseUnit) {
+        setError('واحد خرید انتخاب‌شده برای یکی از کالاها معتبر نیست. واحد پایه یا یک تبدیل فعالِ مخصوص خرید را انتخاب کنید.');
         return;
       }
     }
@@ -94,7 +102,7 @@ export default function FloristPottedPlantsPage() {
           method: 'POST',
           body: JSON.stringify({
             product_id: row.productId,
-            purchase_unit_id: row.purchaseUnitId || product.base_unit_id,
+            purchase_unit_id: row.purchaseUnitId,
             purchase_quantity: Number(row.quantity),
             unit_purchase_price: String(Math.round(Number(row.unitPrice))),
           }),
