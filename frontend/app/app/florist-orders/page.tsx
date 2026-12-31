@@ -1,0 +1,231 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { api, ApiRequestError, faDate, faNumber, toman } from '@/lib/api';
+import { Alert, EmptyState, PageHeader, Spinner } from '@/components/ui';
+
+type OrderStatus = 'REGISTERED' | 'IN_PROGRESS' | 'READY' | 'DELIVERED' | 'CANCELED';
+type Order = {
+  id: string;
+  order_no: string;
+  customer_name: string;
+  customer_phone?: string | null;
+  service_type: string;
+  title: string;
+  description?: string | null;
+  scheduled_at: string;
+  delivery_address?: string | null;
+  vehicle_details?: string | null;
+  total_amount: string | number;
+  deposit_amount: string | number;
+  status: OrderStatus;
+};
+
+const serviceTypes = [
+  { value: 'WEDDING_CAR', label: 'ماشین عروس' },
+  { value: 'BRIDAL_BOUQUET', label: 'دسته‌گل عروس' },
+  { value: 'CEREMONY', label: 'گل‌آرایی مراسم' },
+  { value: 'FLOWER_ARRANGEMENT', label: 'سبد و باکس گل' },
+  { value: 'CUSTOM', label: 'سفارش خاص' },
+];
+
+const statusLabels: Record<OrderStatus, string> = {
+  REGISTERED: 'ثبت‌شده',
+  IN_PROGRESS: 'در حال آماده‌سازی',
+  READY: 'آماده تحویل',
+  DELIVERED: 'تحویل‌شده',
+  CANCELED: 'لغوشده',
+};
+
+const statusStyles: Record<OrderStatus, string> = {
+  REGISTERED: 'bg-blue-50 text-blue-700',
+  IN_PROGRESS: 'bg-amber-50 text-amber-700',
+  READY: 'bg-emerald-50 text-emerald-700',
+  DELIVERED: 'bg-gray-100 text-gray-700',
+  CANCELED: 'bg-red-50 text-red-700',
+};
+
+function localDateTimeValue(date = new Date()) {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 16);
+}
+
+function orderDate(value: string) {
+  return new Date(value).toLocaleString('fa-IR', {
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit',
+  });
+}
+
+export default function FloristOrdersPage() {
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [filter, setFilter] = useState<'UPCOMING' | 'TODAY' | 'ALL'>('UPCOMING');
+  const [form, setForm] = useState({
+    customer_name: '',
+    customer_phone: '',
+    service_type: 'WEDDING_CAR',
+    title: '',
+    description: '',
+    scheduled_at: localDateTimeValue(new Date(Date.now() + 86400000)),
+    delivery_address: '',
+    vehicle_details: '',
+    total_amount: '',
+    deposit_amount: '0',
+  });
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await api<Order[]>('/little-store/orders');
+      setOrders(data);
+    } catch (e) {
+      setError(e instanceof ApiRequestError ? e.message : 'خطا در دریافت سفارش‌ها');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const visibleOrders = useMemo(() => {
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+    return orders.filter((order) => {
+      if (filter === 'ALL') return true;
+      const date = new Date(order.scheduled_at);
+      if (filter === 'TODAY') return date >= start && date < end;
+      return date >= start && order.status !== 'DELIVERED' && order.status !== 'CANCELED';
+    });
+  }, [orders, filter]);
+
+  const update = (key: keyof typeof form, value: string) =>
+    setForm((current) => ({ ...current, [key]: value }));
+
+  async function createOrder(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    setSuccess('');
+    try {
+      const total = Number(form.total_amount);
+      const deposit = Number(form.deposit_amount || 0);
+      if (!Number.isFinite(total) || total < 0 || !Number.isFinite(deposit) || deposit < 0 || deposit > total) {
+        setError('مبلغ کل و بیعانه را درست وارد کنید؛ بیعانه نباید از مبلغ کل بیشتر باشد.');
+        return;
+      }
+      const orderNo = `ORD-${Date.now()}`;
+      await api('/little-store/orders', {
+        method: 'POST',
+        body: JSON.stringify({
+          order_no: orderNo,
+          customer_name: form.customer_name.trim(),
+          customer_phone: form.customer_phone.trim() || undefined,
+          service_type: form.service_type,
+          title: form.title.trim(),
+          description: form.description.trim() || undefined,
+          scheduled_at: new Date(form.scheduled_at).toISOString(),
+          delivery_address: form.delivery_address.trim() || undefined,
+          vehicle_details: form.service_type === 'WEDDING_CAR' ? form.vehicle_details.trim() || undefined : undefined,
+          total_amount: total,
+          deposit_amount: deposit,
+        }),
+      });
+      setSuccess('سفارش با موفقیت ثبت شد.');
+      setForm((current) => ({
+        ...current,
+        customer_name: '', customer_phone: '', title: '', description: '',
+        delivery_address: '', vehicle_details: '', total_amount: '', deposit_amount: '0',
+      }));
+      await load();
+    } catch (e) {
+      setError(e instanceof ApiRequestError ? e.message : 'ثبت سفارش انجام نشد.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function changeStatus(order: Order, status: OrderStatus) {
+    setError('');
+    setSuccess('');
+    try {
+      await api(`/little-store/orders/${order.id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      setSuccess(`وضعیت سفارش ${order.order_no} به «${statusLabels[status]}» تغییر کرد.`);
+      await load();
+    } catch (e) {
+      setError(e instanceof ApiRequestError ? e.message : 'تغییر وضعیت سفارش انجام نشد.');
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <PageHeader title="سفارش‌ها و خدمات گل‌آرایی" subtitle="ثبت سفارش‌های آینده و پیگیری آماده‌سازی و تحویل" />
+      {error && <Alert kind="error">{error}</Alert>}
+      {success && <Alert kind="success">{success}</Alert>}
+
+      <section className="card space-y-4">
+        <h2 className="text-lg font-bold text-gray-900">ثبت سفارش جدید</h2>
+        <form onSubmit={createOrder} className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <label className="field-label">نام مشتری<input className="input-base mt-1" required maxLength={150} value={form.customer_name} onChange={(e) => update('customer_name', e.target.value)} /></label>
+          <label className="field-label">شماره تماس<input className="input-base mt-1" type="tel" value={form.customer_phone} onChange={(e) => update('customer_phone', e.target.value)} /></label>
+          <label className="field-label">نوع سفارش<select className="input-base mt-1" value={form.service_type} onChange={(e) => update('service_type', e.target.value)}>{serviceTypes.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+          <label className="field-label">عنوان یا شرح کوتاه سفارش<input className="input-base mt-1" required maxLength={200} placeholder="مثلاً گل‌آرایی پژو ۲۰۷ سفید" value={form.title} onChange={(e) => update('title', e.target.value)} /></label>
+          <label className="field-label">تاریخ و ساعت موردنیاز<input className="input-base mt-1" type="datetime-local" required value={form.scheduled_at} onChange={(e) => update('scheduled_at', e.target.value)} /></label>
+          <label className="field-label">آدرس اجرا یا تحویل<input className="input-base mt-1" value={form.delivery_address} onChange={(e) => update('delivery_address', e.target.value)} /></label>
+          {form.service_type === 'WEDDING_CAR' && <label className="field-label md:col-span-2">مشخصات خودرو<input className="input-base mt-1" placeholder="مدل، رنگ و توضیحات خودرو" value={form.vehicle_details} onChange={(e) => update('vehicle_details', e.target.value)} /></label>}
+          <label className="field-label">مبلغ کل (تومان)<input className="input-base mt-1" type="number" min="0" step="1" required value={form.total_amount} onChange={(e) => update('total_amount', e.target.value)} /></label>
+          <label className="field-label">بیعانه دریافتی (تومان)<input className="input-base mt-1" type="number" min="0" step="1" value={form.deposit_amount} onChange={(e) => update('deposit_amount', e.target.value)} /></label>
+          <label className="field-label md:col-span-2">توضیحات تکمیلی<textarea className="input-base mt-1 min-h-20" value={form.description} onChange={(e) => update('description', e.target.value)} /></label>
+          <div className="md:col-span-2"><button type="submit" disabled={saving} className="btn-primary disabled:opacity-50">{saving ? 'در حال ثبت…' : 'ثبت سفارش'}</button></div>
+        </form>
+      </section>
+
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-bold text-gray-900">فهرست سفارش‌ها</h2>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setFilter('UPCOMING')} className={`rounded-lg px-3 py-2 text-sm ${filter === 'UPCOMING' ? 'bg-brand-600 text-white' : 'bg-white text-gray-700 border'}`}>امروز و آینده</button>
+            <button type="button" onClick={() => setFilter('TODAY')} className={`rounded-lg px-3 py-2 text-sm ${filter === 'TODAY' ? 'bg-brand-600 text-white' : 'bg-white text-gray-700 border'}`}>فقط امروز</button>
+            <button type="button" onClick={() => setFilter('ALL')} className={`rounded-lg px-3 py-2 text-sm ${filter === 'ALL' ? 'bg-brand-600 text-white' : 'bg-white text-gray-700 border'}`}>همه سفارش‌ها</button>
+          </div>
+        </div>
+        <div className="card overflow-x-auto p-0">
+          {loading ? <div className="flex justify-center py-12"><Spinner className="text-brand-600" /></div> : visibleOrders.length === 0 ? <EmptyState message="برای این بازه سفارشی ثبت نشده است." /> : (
+            <table className="table-base min-w-[1050px]">
+              <thead><tr><th>موعد سفارش</th><th>شماره</th><th>مشتری</th><th>نوع و شرح</th><th>مبلغ کل</th><th>بیعانه</th><th>مانده</th><th>وضعیت و اقدام</th></tr></thead>
+              <tbody>{visibleOrders.map((order) => (
+                <tr key={order.id}>
+                  <td className="whitespace-nowrap">{orderDate(order.scheduled_at)}</td>
+                  <td dir="ltr" className="font-mono text-xs">{order.order_no}</td>
+                  <td>{order.customer_name}<div className="text-xs text-gray-500" dir="ltr">{order.customer_phone || '—'}</div></td>
+                  <td>{serviceTypes.find((x) => x.value === order.service_type)?.label || order.service_type}<div className="text-xs text-gray-500">{order.title}</div></td>
+                  <td>{toman(Number(order.total_amount))}</td>
+                  <td>{toman(Number(order.deposit_amount))}</td>
+                  <td>{toman(Math.max(0, Number(order.total_amount) - Number(order.deposit_amount)))}</td>
+                  <td>
+                    <div className="flex flex-col items-start gap-2">
+                      <span className={`rounded-full px-2 py-1 text-xs ${statusStyles[order.status]}`}>{statusLabels[order.status]}</span>
+                      {order.status !== 'DELIVERED' && order.status !== 'CANCELED' && <select aria-label="تغییر وضعیت سفارش" className="input-base max-w-44 text-xs" value={order.status} onChange={(e) => void changeStatus(order, e.target.value as OrderStatus)}>
+                        <option value="REGISTERED">ثبت‌شده</option><option value="IN_PROGRESS">در حال آماده‌سازی</option><option value="READY">آماده تحویل</option><option value="DELIVERED">تحویل‌شده</option><option value="CANCELED">لغوشده</option>
+                      </select>}
+                    </div>
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
+        <button type="button" onClick={() => void load()} className="btn-secondary">بروزرسانی سفارش‌ها</button>
+      </section>
+    </div>
+  );
+}
