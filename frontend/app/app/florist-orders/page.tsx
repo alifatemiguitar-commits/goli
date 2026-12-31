@@ -236,7 +236,7 @@ export default function FloristOrdersPage() {
     event.preventDefault();
     const product = products.find((entry) => entry.id === itemForm.product_id);
     const quantity = Number(itemForm.quantity);
-    if (!product || !Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(Number(quantity.toFixed(3)))) {
+    if (!product || !Number.isFinite(quantity) || quantity <= 0 || Number(quantity.toFixed(3)) !== quantity) {
       setError('کالا و مقدار معتبر را انتخاب کنید.');
       return;
     }
