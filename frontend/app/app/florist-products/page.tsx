@@ -23,6 +23,10 @@ export default function FloristProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
+  const [unitName, setUnitName] = useState('');
+  const [unitSymbol, setUnitSymbol] = useState('');
+  const [unitType, setUnitType] = useState<'COUNT' | 'LENGTH' | 'WEIGHT' | 'VOLUME' | 'OTHER'>('COUNT');
+  const [savingUnit, setSavingUnit] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [editing, setEditing] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
@@ -50,6 +54,31 @@ export default function FloristProductsPage() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  const saveUnit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!unitName.trim() || !unitSymbol.trim()) {
+      setError('نام و نماد واحد را وارد کنید.');
+      return;
+    }
+    setSavingUnit(true);
+    setError('');
+    setSuccess('');
+    try {
+      await api('/little-store/units', {
+        method: 'POST',
+        body: JSON.stringify({ name: unitName.trim(), symbol: unitSymbol.trim(), unit_type: unitType, is_active: true }),
+      });
+      setUnitName('');
+      setUnitSymbol('');
+      setSuccess('واحد جدید اضافه شد.');
+      await load();
+    } catch (e) {
+      setError(e instanceof ApiRequestError ? e.message : 'ثبت واحد ناموفق بود');
+    } finally {
+      setSavingUnit(false);
+    }
+  };
 
   const reset = () => {
     setEditing(null);
@@ -119,6 +148,34 @@ export default function FloristProductsPage() {
       <PageHeader title="محصولات انبار گلفروشی" subtitle="هر کالا باید به یکی از دسته‌بندی‌ها و یک واحد پایه متصل باشد." />
       {error && <div className="mb-4"><Alert kind="error">{error}</Alert></div>}
       {success && <div className="mb-4"><Alert kind="success">{success}</Alert></div>}
+
+      <form onSubmit={saveUnit} className="card mb-6 space-y-4">
+        <h2 className="font-bold">تعریف واحد اندازه‌گیری</h2>
+        <p className="text-sm text-gray-500">واحدهایی مثل شاخه، عدد، بسته، متر یا کیلوگرم را یک‌بار تعریف کنید تا هنگام ثبت کالا قابل انتخاب باشند.</p>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+          <div>
+            <label className="label">نام واحد *</label>
+            <input className="input" value={unitName} onChange={(event) => setUnitName(event.target.value)} placeholder="مثلاً شاخه" required maxLength={100} />
+          </div>
+          <div>
+            <label className="label">نماد واحد *</label>
+            <input className="input" value={unitSymbol} onChange={(event) => setUnitSymbol(event.target.value)} placeholder="مثلاً شاخه" required maxLength={30} />
+          </div>
+          <div>
+            <label className="label">نوع واحد</label>
+            <select className="input" value={unitType} onChange={(event) => setUnitType(event.target.value as typeof unitType)}>
+              <option value="COUNT">تعدادی</option>
+              <option value="LENGTH">طول</option>
+              <option value="WEIGHT">وزن</option>
+              <option value="VOLUME">حجم</option>
+              <option value="OTHER">سایر</option>
+            </select>
+          </div>
+          <div className="flex items-end">
+            <button type="submit" disabled={savingUnit} className="btn-primary w-full">{savingUnit && <Spinner className="text-white" />} افزودن واحد</button>
+          </div>
+        </div>
+      </form>
 
       <form onSubmit={save} className="card mb-6 space-y-4">
         <h2 className="font-bold">{editing ? 'ویرایش کالا' : 'افزودن کالای جدید'}</h2>
