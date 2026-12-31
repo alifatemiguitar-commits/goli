@@ -155,7 +155,7 @@ export default function UsersSettingsPage() {
       setError('برای ساخت کاربر، واردکردن ایمیل و شماره موبایل هر دو الزامی است');
       return;
     }
-    if (!(form.password.length >= 8 && /[a-z]/.test(form.password) && /[A-Z]/.test(form.password) && /\\d/.test(form.password))) {
+    if (!(form.password.length >= 8 && /[a-z]/.test(form.password) && /[A-Z]/.test(form.password) && /\d/.test(form.password))) {
       setError('رمز کاربر باید حداقل ۸ کاراکتر با حروف بزرگ، کوچک و عدد باشد');
       return;
     }
