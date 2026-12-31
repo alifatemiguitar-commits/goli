@@ -206,7 +206,7 @@ export default function FloristBasesBoxesPage() {
             <tbody>{baseBoxPurchases.map((purchase) => <tr key={purchase.id}>
               <td>{faDate(purchase.purchase_date)}</td>
               <td dir="ltr" className="font-mono text-xs">{purchase.purchase_no}</td>
-              <td className="text-xs">{(purchase.items ?? []).map((item: any) => `${item.product?.name ?? 'کالا'} — ${faNumber(item.purchase_quantity)}`).join('، ') || '—'}</td>
+              <td className="text-xs">{(purchase.items ?? []).map((item: any) => `${item.product?.name ?? 'کالا'} — ${faNumber(item.purchase_quantity)} ${item.purchase_unit?.name ?? item.base_unit?.name ?? ''}`).join('، ') || '—'}</td>
               <td>{toman(Number(purchase.total_cost ?? 0))}</td>
               <td>{purchase.status === 'POSTED' ? 'ثبت نهایی' : purchase.status === 'CANCELED' ? 'لغوشده' : 'پیش‌نویس'}</td>
             </tr>)}</tbody>
